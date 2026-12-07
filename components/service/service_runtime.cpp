@@ -136,6 +136,44 @@ bool decode_temperature_centi_c(
     return true;
 }
 
+// Relative Humidity Measurement (0x0405) MeasuredValue (0x0000): uint16 in
+// hundredths of a percent RH. 0xFFFF is the ZCL "invalid value" marker and is
+// surfaced as unavailable rather than as a reading. Values above 100.00 %RH
+// are physically impossible and are rejected as invalid instead of being
+// clamped, so a malformed frame can never masquerade as real humidity.
+bool decode_humidity_centi_percent(
+    const ZigbeeRawAttributeReport& report,
+    int32_t* out_humidity_centi_percent,
+    bool* out_valid) noexcept {
+    static constexpr uint16_t kZclInvalidValue = 0xFFFFU;
+    static constexpr uint32_t kHumidityMaxCentiPercent = 10000U;
+
+    if (out_humidity_centi_percent == nullptr || out_valid == nullptr) {
+        return false;
+    }
+    if (report.payload == nullptr || report.payload_len != 2U) {
+        return false;
+    }
+
+    const uint16_t raw = static_cast<uint16_t>(report.payload[0]) |
+                         (static_cast<uint16_t>(report.payload[1]) << 8U);
+    if (raw == kZclInvalidValue) {
+        *out_humidity_centi_percent = 0;
+        *out_valid = false;
+        return true;
+    }
+
+    if (static_cast<uint32_t>(raw) > kHumidityMaxCentiPercent) {
+        *out_humidity_centi_percent = 0;
+        *out_valid = false;
+        return true;
+    }
+
+    *out_humidity_centi_percent = static_cast<int32_t>(raw);
+    *out_valid = true;
+    return true;
+}
+
 bool decode_ias_zone_status(
     const ZigbeeRawAttributeReport& report,
     uint32_t* out_normalized_status) noexcept {
@@ -839,6 +877,23 @@ bool ServiceRuntime::post_zigbee_attribute_report_raw(const ZigbeeRawAttributeRe
         event.telemetry_kind = core::CoreTelemetryKind::kTemperatureCentiC;
         event.telemetry_i32 = static_cast<int32_t>(temperature_centi_c);
         event.telemetry_valid = temperature_valid;
+        return push_event(event);
+    }
+
+    if (report.cluster_id == 0x0405U && report.attribute_id == 0x0000U) {
+        int32_t humidity_centi_percent = 0;
+        bool humidity_valid = false;
+        if (!decode_humidity_centi_percent(report, &humidity_centi_percent, &humidity_valid)) {
+            return false;
+        }
+
+        core::CoreEvent event{};
+        event.type = core::CoreEventType::kDeviceTelemetryUpdated;
+        event.device_short_addr = report.short_addr;
+        event.value_u32 = now_ms;
+        event.telemetry_kind = core::CoreTelemetryKind::kHumidityCentiPercent;
+        event.telemetry_i32 = humidity_centi_percent;
+        event.telemetry_valid = humidity_valid;
         return push_event(event);
     }
 

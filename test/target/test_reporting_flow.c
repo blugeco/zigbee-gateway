@@ -78,6 +78,7 @@ void test_reporting_flow_join_to_first_report_and_reboot_recovery(void) {
     const uint32_t config_corr = 103U;
     const uint8_t first_payload[] = {0x66U, 0x08U};  // 21.50 C in 0.01C format
     const uint8_t reboot_payload[] = {0x6AU, 0x08U}; // 21.54 C in 0.01C format
+    const uint8_t humidity_payload[] = {0x8EU, 0x12U};  // 47.50 %RH in 0.01%RH format
 
     const hal_zigbee_status_t init_status = hal_zigbee_init();
     if (init_status == HAL_ZIGBEE_STATUS_NOT_LINKED) {
@@ -129,6 +130,32 @@ void test_reporting_flow_join_to_first_report_and_reboot_recovery(void) {
     TEST_ASSERT_EQUAL_HEX16(0x0000U, first.attribute_id);
     TEST_ASSERT_EQUAL_UINT8(sizeof(first_payload), first.payload_len);
     TEST_ASSERT_EQUAL_UINT8(first_payload[0], first.payload_first_byte);
+
+    // Relative Humidity Measurement (0x0405) travels the same raw-report path
+    // and must reach the HAL callback unchanged.
+    reporting_flow_capture_t humidity = {0};
+    TEST_ASSERT_EQUAL_INT(HAL_ZIGBEE_STATUS_OK, hal_zigbee_register_callbacks(&callbacks, &humidity));
+    const hal_zigbee_raw_attribute_report_t humidity_report = {
+        .short_addr = short_addr,
+        .endpoint = 1U,
+        .cluster_id = 0x0405U,
+        .attribute_id = 0x0000U,
+        .zcl_data_type = 0x21U,
+        .has_lqi = true,
+        .lqi = 187U,
+        .has_rssi = true,
+        .rssi_dbm = -67,
+        .payload = humidity_payload,
+        .payload_len = sizeof(humidity_payload),
+    };
+    hal_zigbee_notify_attribute_report_raw(&humidity_report);
+
+    TEST_ASSERT_TRUE(humidity.raw_report_called);
+    TEST_ASSERT_EQUAL_HEX16(short_addr, humidity.short_addr);
+    TEST_ASSERT_EQUAL_HEX16(0x0405U, humidity.cluster_id);
+    TEST_ASSERT_EQUAL_HEX16(0x0000U, humidity.attribute_id);
+    TEST_ASSERT_EQUAL_UINT8(sizeof(humidity_payload), humidity.payload_len);
+    TEST_ASSERT_EQUAL_UINT8(humidity_payload[0], humidity.payload_first_byte);
 
     // Reboot recovery: runtime restarts and still receives join/report from already-paired device.
     reporting_flow_capture_t reboot = {0};

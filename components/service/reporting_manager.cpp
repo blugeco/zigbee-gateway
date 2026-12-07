@@ -73,6 +73,8 @@ ConfigManager::ReportingDeviceClass ReportingManager::classify_device_class(uint
             return ConfigManager::ReportingDeviceClass::kMotion;
         case 0x0500U:
             return ConfigManager::ReportingDeviceClass::kContact;
+        case 0x0405U:
+            return ConfigManager::ReportingDeviceClass::kHumidity;
         default:
             return ConfigManager::ReportingDeviceClass::kUnknown;
     }

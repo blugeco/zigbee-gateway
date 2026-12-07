@@ -29,6 +29,31 @@ void test_class_default_profile_is_used() {
     assert(config.motion_occupancy_hold_ms() > 0U);
 }
 
+void test_humidity_class_default_profile_is_used() {
+    assert(hal_nvs_init() == HAL_NVS_STATUS_OK);
+
+    service::ConfigManager config;
+    assert(config.load());
+
+    service::ReportingManager manager;
+    service::ConfigManager::ReportingProfile profile{};
+    assert(manager.resolve_profile_for_device(config, 0x2205U, 1U, 0x0405U, &profile));
+    assert(profile.in_use);
+    assert(profile.key.short_addr == 0x2205U);
+    assert(profile.key.endpoint == 1U);
+    assert(profile.key.cluster_id == 0x0405U);
+    assert(profile.min_interval_seconds == 5U);
+    assert(profile.max_interval_seconds == 300U);
+    assert(profile.reportable_change == 100U);
+    assert(profile.capability_flags == 0x08U);
+
+    // Temperature keeps its own default: humidity support must not disturb it.
+    service::ConfigManager::ReportingProfile temperature{};
+    assert(manager.resolve_profile_for_device(config, 0x2205U, 1U, 0x0402U, &temperature));
+    assert(temperature.reportable_change == 10U);
+    assert(temperature.capability_flags == 0x01U);
+}
+
 void test_per_device_override_has_priority_over_class_default() {
     assert(hal_nvs_init() == HAL_NVS_STATUS_OK);
 
@@ -95,6 +120,7 @@ void test_unknown_cluster_has_no_default_profile() {
 
 int main() {
     test_class_default_profile_is_used();
+    test_humidity_class_default_profile_is_used();
     test_per_device_override_has_priority_over_class_default();
     test_custom_class_default_applies_to_new_devices();
     test_unknown_cluster_has_no_default_profile();

@@ -62,6 +62,21 @@ bool serialize_sensor_payload(
         }
     }
 
+    char humidity_buf[16] = "null";
+    if (snapshot.has_humidity) {
+        // Humidity is always non-negative (0.00..100.00 %RH).
+        const int whole = snapshot.humidity_centi_percent / 100;
+        const int frac = snapshot.humidity_centi_percent % 100;
+        const int written = std::snprintf(humidity_buf, sizeof(humidity_buf), "%d.%02d", whole, frac);
+        if (written <= 0 || static_cast<std::size_t>(written) >= sizeof(humidity_buf)) {
+            if (out_len != nullptr) {
+                *out_len = 0U;
+            }
+            out[0] = '\0';
+            return false;
+        }
+    }
+
     char battery_percent_buf[8] = "null";
     if (snapshot.has_battery_percent) {
         const int written = std::snprintf(
@@ -121,9 +136,10 @@ bool serialize_sensor_payload(
     const int written = std::snprintf(
         out,
         out_size,
-        "{\"temperature_c\":%s,\"occupancy\":\"%s\",\"contact\":{\"state\":\"%s\",\"tamper\":%s,\"battery_low\":%s},"
+        "{\"temperature_c\":%s,\"humidity_percent\":%s,\"occupancy\":\"%s\",\"contact\":{\"state\":\"%s\",\"tamper\":%s,\"battery_low\":%s},"
         "\"battery\":{\"percent\":%s,\"voltage_mv\":%s},\"lqi\":%s,\"rssi\":%s,\"stale\":%s,\"timestamp_ms\":%lu}",
         temperature_buf,
+        humidity_buf,
         occupancy_to_string(snapshot.occupancy),
         contact_to_string(snapshot.contact_state),
         snapshot.contact_tamper ? "true" : "false",

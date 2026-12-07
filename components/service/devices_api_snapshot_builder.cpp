@@ -82,6 +82,8 @@ bool DevicesApiSnapshotBuilder::build(
         api_device.stale = runtime_snapshot.stale[i];
         api_device.has_temperature = device.has_temperature;
         api_device.temperature_centi_c = device.temperature_centi_c;
+        api_device.has_humidity = device.has_humidity;
+        api_device.humidity_centi_percent = device.humidity_centi_percent;
         api_device.occupancy_state = to_device_occupancy_state(device.occupancy_state);
         api_device.contact_state = to_device_contact_state(device.contact_state);
         api_device.contact_tamper = device.contact_tamper;

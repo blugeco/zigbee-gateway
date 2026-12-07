@@ -18,6 +18,8 @@ Focus: stable layered architecture, business-logic isolation from HAL, host-side
 - includes an active MQTT bridge transport/command/discovery path (Phase 2 completed);
 - includes a Matter bridge runtime path (Phase 3 bridge/runtime contract completed; target-side Matter stack integration pending);
 - includes production-grade gateway firmware OTA with signed manifests, staged packaging, and HIL validation;
+- reports temperature (`0x0402`) **and** relative humidity (`0x0405`) telemetry end to end
+  (HAL -> Service -> Core -> HTTP API -> MQTT -> Home Assistant);
 - keeps `RCP update` as a separate follow-up track, not mixed into gateway OTA.
 
 ## Current Scope And Roadmap
@@ -38,6 +40,42 @@ Focus: stable layered architecture, business-logic isolation from HAL, host-side
   - signed staging manifest success path
   - tampered-signature rejection path
 - `RCP update` is not part of the completed gateway OTA baseline and remains a separate implementation track documented in [RCP.md](docs/implementation/RCP.md).
+
+## Recent Changes: Relative Humidity Support (0x0405)
+
+Humidity support was added as a full vertical slice mirroring the temperature path, so a
+SONOFF SNZB-02P (or any device reporting cluster `0x0405`) now reports humidity through
+the whole stack.
+
+- **Core** - new `CoreTelemetryKind::kHumidityCentiPercent`; `CoreDeviceRecord` carries
+  `humidity_centi_percent` + `has_humidity`; humidity is set/cleared independently of
+  temperature and clamped defensively to `0..10000`.
+- **Service** - `0x0405`/`0x0000` reports are decoded as hundredths of a percent;
+  `0xFFFF` and values `>10000` are rejected as *invalid* (unavailable), not clamped.
+  New reporting class `kHumidity` with default policy `5 s / 300 s / change 100`
+  (1.00 %RH), `capability_flags 0x08`.
+- **HTTP** - `GET /api/devices` adds `humidity_percent` (`number`, two decimals, or `null`).
+- **Web UI** - the device telemetry cell shows `H: xx.xx %` next to `T: xx.xx °C`.
+- **MQTT** - the telemetry payload adds `humidity_percent`; humidity-only changes publish a
+  telemetry delta; Home Assistant Discovery publishes a humidity sensor entity
+  (`device_class: humidity`, unit `%`, `state_class: measurement`).
+- **Tests** - host unit tests (reducer, reporting semantics/profiles, serializer,
+  discovery, device sync), host integration (`/api/devices`), and the target
+  reporting-flow test cover humidity, including missing and invalid readings.
+- **Docs** - full design record and the outstanding hardware test list in
+  [Humidity_Support.md](docs/implementation/Humidity_Support.md).
+- **HIL** - `scripts/run_gateway_snzb02p_humidity_hil_smoke.sh` drives the whole
+  slice against a real gateway + SNZB-02P (join, identity, first 0x0402 + 0x0405
+  report, range/format, optional reporting re-apply, MQTT telemetry, HA Discovery,
+  humidity-change check, remove).
+
+Notes:
+
+- Temperature, battery, occupancy, and contact behaviour is unchanged; devices that
+  report only temperature (or only humidity) keep working.
+- The persisted Core state blob is versioned and length-checked, so a state written by
+  older firmware is rejected on restore and devices rebuild from fresh joins.
+- Matter bridge is unchanged: there is no humidity Matter endpoint in this change.
 
 ## Phase Closure Evidence
 
@@ -77,6 +115,7 @@ scripts/run_gateway_ota_staging_hil.sh
 - [OTA_RELEASE.md](docs/releases/OTA_RELEASE.md) - OTA release packaging, promotion, key rotation, and operator checklist.
 - [OTA_Implementation.md](docs/implementation/OTA_Implementation.md) - full staged gateway OTA implementation record.
 - [RCP.md](docs/implementation/RCP.md) - separate RCP update plan and open work.
+- [Humidity_Support.md](docs/implementation/Humidity_Support.md) - relative humidity (0x0405) support, data contract, and outstanding hardware tests.
 - [PRODUCTION_HARDENING_PLAN.md](docs/implementation/PRODUCTION_HARDENING_PLAN.md) - approved multi-stage plan (S0-S9) for device identity, control-plane security, versioned persistence, OTA/anti-rollback and release hardening to a verifiable production baseline.
 - [check_arch_invariants.sh](check_arch_invariants.sh) - local architecture gate.
 
@@ -96,6 +135,21 @@ test/integration/     - integration host tests for web/platform shims
 test/target/          - target HAL tests for ESP32-C6
 ```
 
+## Supported Device Classes
+
+Reporting policy is resolved as `per-device override > device-class default`. Class
+defaults:
+
+| Class | Zigbee cluster | Attribute | min | max | reportable_change | capability_flags |
+|---|---|---|---|---|---|---|
+| Temperature | `0x0402` | `0x0000` | 5 s | 300 s | 10 (0.10 °C) | `0x01` |
+| Motion / occupancy | `0x0406` | `0x0000` | 1 s | 120 s | 0 | `0x02` |
+| Contact (IAS Zone) | `0x0500` | `0x0002` | 1 s | 300 s | 0 | `0x04` |
+| Humidity | `0x0405` | `0x0000` | 5 s | 300 s | 100 (1.00 %RH) | `0x08` |
+
+Measurements are stored in centi units (`int16_t`), so the value the sensor puts on the
+wire is the value that is stored, published, and displayed: no rounding anywhere.
+
 ## `/api/devices` Snapshot Contract
 
 `GET /api/devices` returns a consistent per-device snapshot. Each device object always includes:
@@ -103,7 +157,8 @@ test/target/          - target HAL tests for ESP32-C6
 - `short_addr`, `online`, `power_on`
 - `reporting_state` (`unknown|interview_completed|binding_ready|reporting_configured|reporting_active|stale`)
 - `last_report_at`, `stale`
-- `temperature_c` (`number` or `null`)
+- `temperature_c` (`number` or `null`, 0.01 °C resolution)
+- `humidity_percent` (`number` or `null`, 0.01 %RH resolution)
 - `occupancy` (`unknown|not_occupied|occupied`)
 - `contact` object: `state`, `tamper`, `battery_low`
 - `battery` object: `percent`, `voltage_mv` (`number` or `null`)
@@ -157,13 +212,15 @@ Home Assistant MQTT Discovery:
 - Retained discovery entities are generated per online device for:
   - power switch
   - temperature sensor (if available)
+  - humidity sensor (if available)
   - occupancy binary sensor (if available)
   - contact binary sensor (if available)
   - battery sensor (if available)
 
 Telemetry payload serializer contract:
 
-- `temperature_c` (`number` or `null`)
+- `temperature_c` (`number` or `null`, 0.01 °C resolution)
+- `humidity_percent` (`number` or `null`, 0.01 %RH resolution)
 - `occupancy` (`unknown|not_occupied|occupied`)
 - `contact` object: `state`, `tamper`, `battery_low`
 - `battery` object: `percent`, `voltage_mv` (`number` or `null`)
@@ -273,6 +330,41 @@ Module notes: `components/matter_bridge/README.md`.
 
 Minimum target hardware requirement: ESP32-C6 with at least 8 MB flash.
 
+## Can This Be Built With Arduino IDE?
+
+**No - this project cannot be built or flashed with Arduino IDE.** It is an ESP-IDF
+project, and every layer depends on ESP-IDF behaviour that the Arduino core does not
+provide:
+
+- **Build system** - the firmware is an ESP-IDF `idf.py` project (`CMakeLists.txt` +
+  `main/`, with per-component `CMakeLists.txt` files and a custom
+  `partitions.csv`). Arduino IDE builds sketches (`.ino`) with the arduino-esp32 core
+  and its own partition presets; it does not consume this component layout.
+- **Zigbee stack** - the gateway is a Zigbee Coordinator/Router using the Espressif
+  Zigbee SDK (`esp_zigbee_core.h`, `esp_zb_*`, ZBOSS) pulled in through
+  `components/app_hal/idf_component.yml` (`esp-zigbee-lib`, `esp-zboss-lib`). The
+  Arduino core has no Zigbee coordinator API.
+- **Other IDF components** - `esp_http_server`, `esp_https_ota`, `mbedtls` with a
+  custom TLS trust bundle and OTA manifest verification, `esp_wifi`, `mdns` 1.9.x,
+  NVS, and FreeRTOS task wiring are all used directly.
+- **Project configuration** - `sdkconfig.defaults` / `sdkconfig.defaults.esp32c6`
+  (Zigbee enabled, ZCZR role, 8 MB flash, custom partition table, rollback enabled,
+  MQTT Kconfig options) have no Arduino IDE equivalent.
+- **Host testability** - the `core`/`service` layers are compiled on the host by
+  `test/host` and `test/integration`; that is an IDF-CMake workflow too.
+
+Use ESP-IDF instead:
+
+```bash
+source ~/esp/esp-idf/export.sh
+idf.py set-target esp32c6
+idf.py build
+idf.py -p /dev/ttyACM0 flash monitor
+```
+
+You can still use Arduino IDE as an editor for the C++ sources, but the build, flash,
+and monitor steps must go through `idf.py` (or the ESP-IDF VS Code extension).
+
 ## Quick Start (Firmware Build/Flash)
 
 ```bash
@@ -286,6 +378,129 @@ idf.py build
 # 3) Flash and monitor (change port if needed)
 idf.py -p /dev/ttyACM0 flash monitor
 ```
+
+## Deploy To The Device (ESP-IDF)
+
+Step-by-step, from a clean clone to a running gateway. Requires the ESP-IDF
+environment (see [Requirements](#requirements)) and a USB data cable to the board.
+
+### 1. Prepare the ESP-IDF environment
+
+```bash
+# One-time: install the toolchain and Python env for ESP-IDF v5.5.x
+cd ~/esp/esp-idf && ./install.sh esp32c6
+
+# Every new shell: activate it
+source ~/esp/esp-idf/export.sh
+
+# Sanity check
+idf.py --version
+```
+
+The project pins ESP-IDF `v5.5.2` in `dependencies.lock`; the CI container uses
+`espressif/idf:release-v5.5`.
+
+### 2. Configure (optional, before the first build)
+
+Defaults come from `sdkconfig.defaults` and `sdkconfig.defaults.esp32c6`, so a fresh
+build already has Zigbee enabled (coordinator/router), 8 MB flash, the custom
+`partitions.csv`, OTA rollback and the MQTT Kconfig options. Adjust them with the
+interactive configurator if you need to:
+
+```bash
+cd /path/to/zigbee-gateway
+idf.py set-target esp32c6      # writes sdkconfig for esp32c6 (first time / after changing target)
+idf.py menuconfig              # optional: MQTT broker URI/client id/credentials, debug logs
+```
+
+For a local MQTT override without touching tracked files, create
+`sdkconfig.mqtt.local` - the top-level `CMakeLists.txt` picks it up automatically.
+
+### 3. Build
+
+```bash
+idf.py build
+```
+
+This also resolves the managed components (`esp-zigbee-lib`, `esp-zboss-lib`, `mdns`)
+listed in `dependencies.lock` on first run. Output lands in `build/`.
+
+### 4. Find the serial port and flash
+
+```bash
+# Linux: the ESP32-C6 USB-serial shows up as one of these
+ls /dev/ttyACM* /dev/ttyUSB*
+
+# Deploy: flash the bootloader, partition table and app image
+idf.py -p /dev/ttyACM0 flash
+```
+
+If the port is missing or permission is denied, see [Typical Issues](#typical-issues).
+
+### 5. Monitor the first boot
+
+```bash
+idf.py -p /dev/ttyACM0 monitor
+```
+
+Exit the monitor with `Ctrl+]`. On a build with no saved Wi-Fi credentials the
+gateway starts its provisioning access point `zigbee-gateway` (password `12345678`)
+and logs `mDNS started: http://zigbee-gateway.local`.
+
+### 6. Provision Wi-Fi and reach the UI
+
+1. Connect your phone/laptop to the AP `zigbee-gateway`.
+2. Open `http://zigbee-gateway.local` (or the AP's gateway IP shown in the boot log).
+3. In the Wi-Fi panel, pick your network and submit the password. The gateway saves the
+   credentials and connects; the same call is available over the API:
+
+```bash
+curl -X POST http://zigbee-gateway.local/api/network/connect \
+  -H "Content-Type: application/json" \
+  -d '{"ssid":"<your-ssid>","password":"<your-password>","save_credentials":true}'
+```
+
+After connecting, the UI and API are reachable on your LAN at
+`http://zigbee-gateway.local` (mDNS) or the DHCP address from your router.
+
+### 7. Verify the deployment
+
+```bash
+# Device list (expects {"device_count":...,"devices":[...]})
+curl -fsS http://zigbee-gateway.local/api/devices
+
+# Network / MQTT transport status
+curl -fsS http://zigbee-gateway.local/api/network
+```
+
+Then pair a device: open the join window and put the sensor into pairing mode.
+
+```bash
+curl -X POST http://zigbee-gateway.local/api/devices/join \
+  -H "Content-Type: application/json" \
+  -d '{"duration_seconds":60}'
+```
+
+### Alternative deploy paths
+
+```bash
+# Build + flash + monitor in one command
+idf.py -p /dev/ttyACM0 flash monitor
+
+# Flash only the app image, keeping an existing bootloader/partition table
+idf.py -p /dev/ttyACM0 app-flash
+
+# Erase everything first (Wi-Fi credentials, paired devices, persisted state)
+idf.py -p /dev/ttyACM0 erase-flash
+idf.py -p /dev/ttyACM0 flash
+
+# Rebuild cleanly if the build tree is stale
+idf.py fullclean && idf.py build
+```
+
+OTA (signed manifest, staged release) is the other way to deploy an update to a
+gateway already in the field - see [OTA_RELEASE.md](docs/releases/OTA_RELEASE.md)
+and the OTA HIL scripts below.
 
 ## Local Checks Before Push (Required)
 
@@ -326,6 +541,9 @@ idf.py -C test/target -B build-target-tests build
 - HIL smoke/full: run in CI on a self-hosted runner.
 - Gateway Zigbee HIL smoke (`test/hil`): real gateway reboot/join/on-off/remove scenario.
 - Gateway MQTT HIL smoke (`test/hil`): real broker publish/subscribe + join/power/remove scenario.
+- SNZB-02P humidity HIL smoke (`test/hil`): real device 0x0402 + 0x0405 report,
+  humidity range/format, optional reporting re-apply, MQTT telemetry, HA Discovery
+  humidity entity, humidity-change check, remove.
 - Gateway Matter bridge runtime HIL smoke (`test/hil`): real join/command loop/remove path through Zigbee + HTTP with Matter bridge runtime feed active; this is not a target-side Matter stack smoke.
 
 Host integration:
@@ -356,6 +574,16 @@ GW_BASE_URL=http://192.168.178.171 \
 JOIN_SECONDS=30 \
 MATTER_LOOP_CYCLES=2 \
 scripts/run_gateway_matter_hil_smoke.sh
+```
+
+SNZB-02P humidity HIL smoke (add `MQTT_HOST=...` to include the MQTT/Discovery checks):
+
+```bash
+GW_BASE_URL=http://192.168.178.171 \
+MQTT_HOST=192.168.178.65 \
+EXPECTED_MODEL=SNZB-02P \
+APPLY_REPORTING=1 \
+scripts/run_gateway_snzb02p_humidity_hil_smoke.sh
 ```
 
 Gateway OTA HIL smoke:

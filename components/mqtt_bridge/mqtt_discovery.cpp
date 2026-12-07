@@ -186,6 +186,55 @@ bool build_temperature_discovery(
     return written > 0 && static_cast<std::size_t>(written) < sizeof(out->payload);
 }
 
+bool build_humidity_discovery(
+    const service::MqttBridgeDeviceSnapshot& device,
+    HomeAssistantDiscoveryMessage* out) noexcept {
+    if (out == nullptr || !device.has_humidity) {
+        return false;
+    }
+
+    char object_id[48]{};
+    char device_descriptor[192]{};
+    char availability_topic[kTopicMaxLen]{};
+    char state_topic[kTopicMaxLen]{};
+    char telemetry_topic[kTopicMaxLen]{};
+    char power_set_topic[kTopicMaxLen]{};
+    char device_name[32]{};
+    (void)state_topic;
+    (void)power_set_topic;
+
+    if (!build_object_id(device.short_addr, "humidity", object_id, sizeof(object_id)) ||
+        !build_discovery_topic("sensor", object_id, out->topic, sizeof(out->topic)) ||
+        !build_device_descriptor(device.short_addr, device_descriptor, sizeof(device_descriptor)) ||
+        !build_device_name(device.short_addr, device_name, sizeof(device_name)) ||
+        !build_common_topics(
+            device.short_addr,
+            availability_topic,
+            sizeof(availability_topic),
+            state_topic,
+            sizeof(state_topic),
+            telemetry_topic,
+            sizeof(telemetry_topic),
+            power_set_topic,
+            sizeof(power_set_topic))) {
+        return false;
+    }
+
+    const int written = std::snprintf(
+        out->payload,
+        sizeof(out->payload),
+        "{\"name\":\"%s Humidity\",\"unique_id\":\"%s\",\"state_topic\":\"%s\","
+        "\"value_template\":\"{{ value_json.humidity_percent }}\",\"unit_of_measurement\":\"%%\","
+        "\"device_class\":\"humidity\",\"state_class\":\"measurement\","
+        "\"availability_topic\":\"%s\",\"payload_available\":\"online\",\"payload_not_available\":\"offline\",%s}",
+        device_name,
+        object_id,
+        telemetry_topic,
+        availability_topic,
+        device_descriptor);
+    return written > 0 && static_cast<std::size_t>(written) < sizeof(out->payload);
+}
+
 bool build_occupancy_discovery(
     const service::MqttBridgeDeviceSnapshot& device,
     HomeAssistantDiscoveryMessage* out) noexcept {
@@ -352,6 +401,9 @@ std::size_t build_homeassistant_discovery_messages(
     if (count < capacity && build_temperature_discovery(device, &message)) {
         out[count++] = message;
     }
+    if (count < capacity && build_humidity_discovery(device, &message)) {
+        out[count++] = message;
+    }
     if (count < capacity && build_occupancy_discovery(device, &message)) {
         out[count++] = message;
     }
@@ -369,6 +421,7 @@ bool discovery_schema_changed(
     const service::MqttBridgeDeviceSnapshot& previous,
     const service::MqttBridgeDeviceSnapshot& current) noexcept {
     return previous.has_temperature != current.has_temperature ||
+           previous.has_humidity != current.has_humidity ||
            (previous.occupancy_state == service::DeviceOccupancyState::kUnknown) !=
                (current.occupancy_state == service::DeviceOccupancyState::kUnknown) ||
            (previous.contact_state == service::DeviceContactState::kUnknown) !=

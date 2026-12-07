@@ -42,6 +42,9 @@ enum class CoreTelemetryKind : uint8_t {
     kBatteryVoltageMilliV,
     kLqi,
     kRssiDbm,
+    // Relative Humidity Measurement (0x0405) MeasuredValue normalized to
+    // hundredths of a percent RH (0..10000 == 0.00..100.00 %RH).
+    kHumidityCentiPercent,
 };
 
 struct CoreEvent {
