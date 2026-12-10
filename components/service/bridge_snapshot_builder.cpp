@@ -58,6 +58,8 @@ bool BridgeSnapshotBuilder::build_mqtt_snapshot(MqttBridgeSnapshot* out) const n
         mqtt_device.power_on = device.power_on;
         mqtt_device.has_temperature = device.has_temperature;
         mqtt_device.temperature_centi_c = device.temperature_centi_c;
+        mqtt_device.has_humidity = device.has_humidity;
+        mqtt_device.humidity_centi_percent = device.humidity_centi_percent;
         mqtt_device.occupancy_state = to_device_occupancy_state(device.occupancy_state);
         mqtt_device.contact_state = to_device_contact_state(device.contact_state);
         mqtt_device.contact_tamper = device.contact_tamper;

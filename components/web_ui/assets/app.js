@@ -208,6 +208,17 @@
     return parsed.toFixed(2) + " °C";
   }
 
+  function formatHumidity(value) {
+    if (value === null || value === undefined) {
+      return "n/a";
+    }
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) {
+      return "n/a";
+    }
+    return parsed.toFixed(2) + " %";
+  }
+
   function formatBattery(battery) {
     if (!battery || (battery.percent === null || battery.percent === undefined) && (battery.voltage_mv === null || battery.voltage_mv === undefined)) {
       return "n/a";
@@ -461,6 +472,7 @@
         const telemetryCell =
           '<div class="telemetry-grid">' +
           '<div class="telemetry-value">T: ' + formatTemperature(device.temperature_c) + "</div>" +
+          '<div class="telemetry-value">H: ' + formatHumidity(device.humidity_percent) + "</div>" +
           '<div class="telemetry-value">Occ: ' + String(withDefault(device.occupancy, "unknown")) + "</div>" +
           '<div class="telemetry-value">Contact: ' + formatContact(device.contact) + "</div>" +
           '<div class="telemetry-value">Battery: ' + formatBattery(device.battery) + "</div>" +

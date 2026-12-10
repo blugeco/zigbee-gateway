@@ -72,6 +72,109 @@ int main() {
     assert(device->reporting_state == core::CoreReportingState::kReportingActive);
     assert(device->last_report_at_ms >= last_report_after_valid);
 
+    // --- Relative Humidity Measurement (0x0405) ---
+    // A device without a humidity sensor must keep working: no humidity report
+    // has arrived yet, so humidity stays unavailable while temperature works.
+    assert(!device->has_humidity);
+
+    const uint8_t humidity_payload[2] = {0x8EU, 0x12U};  // 0x128E => 4750 (47.50 %RH)
+    service::ZigbeeRawAttributeReport humidity_report{};
+    humidity_report.short_addr = 0x2201U;
+    humidity_report.endpoint = 1U;
+    humidity_report.cluster_id = 0x0405U;
+    humidity_report.attribute_id = 0x0000U;
+    humidity_report.payload = humidity_payload;
+    humidity_report.payload_len = 2U;
+    assert(runtime.post_zigbee_attribute_report_raw(humidity_report));
+    assert(runtime.process_pending() == 1U);
+
+    core::CoreState state_after_humidity = runtime.state();
+    device = find_device(state_after_humidity, 0x2201U);
+    assert(device != nullptr);
+    assert(device->has_humidity);
+    assert(device->humidity_centi_percent == 4750);
+    assert(device->reporting_state == core::CoreReportingState::kReportingActive);
+
+    // Temperature and humidity are independent: restoring temperature must not
+    // disturb humidity.
+    assert(runtime.post_zigbee_attribute_report_raw(valid_report));
+    assert(runtime.process_pending() == 1U);
+    core::CoreState state_both = runtime.state();
+    device = find_device(state_both, 0x2201U);
+    assert(device != nullptr);
+    assert(device->has_temperature);
+    assert(device->temperature_centi_c == 2150);
+    assert(device->has_humidity);
+    assert(device->humidity_centi_percent == 4750);
+
+    // ZCL invalid marker 0xFFFF clears humidity only.
+    const uint8_t humidity_invalid_payload[2] = {0xFFU, 0xFFU};
+    service::ZigbeeRawAttributeReport humidity_invalid_report = humidity_report;
+    humidity_invalid_report.payload = humidity_invalid_payload;
+    assert(runtime.post_zigbee_attribute_report_raw(humidity_invalid_report));
+    assert(runtime.process_pending() == 1U);
+    core::CoreState state_humidity_invalid = runtime.state();
+    device = find_device(state_humidity_invalid, 0x2201U);
+    assert(device != nullptr);
+    assert(!device->has_humidity);
+    assert(device->has_temperature);
+    assert(device->temperature_centi_c == 2150);
+
+    // Out-of-range values (> 100.00 %RH) are rejected as invalid, not clamped
+    // into a plausible-looking reading.
+    const uint8_t humidity_range_payload[2] = {0x11U, 0x27U};  // 0x2711 => 10001
+    service::ZigbeeRawAttributeReport humidity_range_report = humidity_report;
+    humidity_range_report.payload = humidity_range_payload;
+    assert(runtime.post_zigbee_attribute_report_raw(humidity_range_report));
+    assert(runtime.process_pending() == 1U);
+    core::CoreState state_humidity_range = runtime.state();
+    device = find_device(state_humidity_range, 0x2201U);
+    assert(device != nullptr);
+    assert(!device->has_humidity);
+
+    // Malformed payload length is dropped without touching the device record.
+    const uint8_t humidity_short_payload[1] = {0x8EU};
+    service::ZigbeeRawAttributeReport humidity_short_report = humidity_report;
+    humidity_short_report.payload = humidity_short_payload;
+    humidity_short_report.payload_len = 1U;
+    assert(!runtime.post_zigbee_attribute_report_raw(humidity_short_report));
+
+    // Boundary values are valid readings.
+    const uint8_t humidity_full_payload[2] = {0x10U, 0x27U};  // 0x2710 => 10000 (100.00 %RH)
+    service::ZigbeeRawAttributeReport humidity_full_report = humidity_report;
+    humidity_full_report.payload = humidity_full_payload;
+    assert(runtime.post_zigbee_attribute_report_raw(humidity_full_report));
+    assert(runtime.process_pending() == 1U);
+    core::CoreState state_humidity_full = runtime.state();
+    device = find_device(state_humidity_full, 0x2201U);
+    assert(device != nullptr);
+    assert(device->has_humidity);
+    assert(device->humidity_centi_percent == 10000);
+
+    const uint8_t humidity_zero_payload[2] = {0x00U, 0x00U};
+    service::ZigbeeRawAttributeReport humidity_zero_report = humidity_report;
+    humidity_zero_report.payload = humidity_zero_payload;
+    assert(runtime.post_zigbee_attribute_report_raw(humidity_zero_report));
+    assert(runtime.process_pending() == 1U);
+    core::CoreState state_humidity_zero = runtime.state();
+    device = find_device(state_humidity_zero, 0x2201U);
+    assert(device != nullptr);
+    assert(device->has_humidity);
+    assert(device->humidity_centi_percent == 0);
+
+    // Another 0x0405 attribute (MinMeasuredValue) must not be read as humidity.
+    const uint8_t humidity_min_payload[2] = {0x05U, 0x00U};
+    service::ZigbeeRawAttributeReport humidity_min_report = humidity_report;
+    humidity_min_report.attribute_id = 0x0001U;
+    humidity_min_report.payload = humidity_min_payload;
+    assert(runtime.post_zigbee_attribute_report_raw(humidity_min_report));
+    (void)runtime.process_pending();
+    core::CoreState state_humidity_min = runtime.state();
+    device = find_device(state_humidity_min, 0x2201U);
+    assert(device != nullptr);
+    assert(device->has_humidity);
+    assert(device->humidity_centi_percent == 0);
+
     service::ConfigManager::ReportingPolicyDefault motion_policy{};
     assert(runtime.config_manager().get_reporting_policy_default(
         service::ConfigManager::ReportingDeviceClass::kMotion,

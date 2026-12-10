@@ -24,6 +24,8 @@ service::MqttBridgeSnapshot make_single_device_snapshot(
     snapshot.devices[0].power_on = power_on;
     snapshot.devices[0].has_temperature = true;
     snapshot.devices[0].temperature_centi_c = 2150;
+    snapshot.devices[0].has_humidity = true;
+    snapshot.devices[0].humidity_centi_percent = 4750;
     snapshot.devices[0].occupancy_state = service::DeviceOccupancyState::kOccupied;
     snapshot.devices[0].contact_state = service::DeviceContactState::kClosed;
     snapshot.devices[0].contact_tamper = false;
@@ -110,6 +112,26 @@ int main() {
     assert(drained == 1U);
     assert(std::strcmp(out[0].topic, "zigbee-gateway/devices/8705/state") == 0);
     assert(std::strcmp(out[0].payload, "{\"power_on\":false}") == 0);
+
+    // A humidity-only change must publish telemetry with the new value, and a
+    // device that loses its humidity sensor must report humidity as null.
+    service::MqttBridgeSnapshot humidity_changed = power_changed;
+    humidity_changed.devices[0].humidity_centi_percent = 4800;
+    assert(bridge.sync_snapshot(humidity_changed) == 1U);
+    drained = bridge.drain_publications(out, mqtt_bridge::kMaxMqttPublicationsPerSync);
+    assert(drained == 1U);
+    assert(std::strcmp(out[0].topic, "zigbee-gateway/devices/8705/telemetry") == 0);
+    assert(std::strstr(out[0].payload, "\"temperature_c\":21.50") != nullptr);
+    assert(std::strstr(out[0].payload, "\"humidity_percent\":48.00") != nullptr);
+
+    service::MqttBridgeSnapshot humidity_dropped = humidity_changed;
+    humidity_dropped.devices[0].has_humidity = false;
+    assert(bridge.sync_snapshot(humidity_dropped) == 1U);
+    drained = bridge.drain_publications(out, mqtt_bridge::kMaxMqttPublicationsPerSync);
+    assert(drained == 1U);
+    assert(std::strcmp(out[0].topic, "zigbee-gateway/devices/8705/telemetry") == 0);
+    assert(std::strstr(out[0].payload, "\"humidity_percent\":null") != nullptr);
+    assert(std::strstr(out[0].payload, "\"temperature_c\":21.50") != nullptr);
 
     service::MqttBridgeSnapshot removed{};
     removed.device_count = 0;

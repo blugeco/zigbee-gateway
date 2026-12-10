@@ -21,6 +21,9 @@ struct MqttSensorSnapshot {
     bool has_temperature{false};
     int16_t temperature_centi_c{0};
 
+    bool has_humidity{false};
+    int16_t humidity_centi_percent{0};
+
     service::DeviceOccupancyState occupancy{service::DeviceOccupancyState::kUnknown};
     service::DeviceContactState contact_state{service::DeviceContactState::kUnknown};
     bool contact_tamper{false};

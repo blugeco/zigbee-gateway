@@ -117,6 +117,14 @@ int main() {
     telemetry_temperature.telemetry_i32 = 2150;
     telemetry_temperature.telemetry_valid = true;
     assert(runtime.post_event(telemetry_temperature));
+    core::CoreEvent telemetry_humidity{};
+    telemetry_humidity.type = core::CoreEventType::kDeviceTelemetryUpdated;
+    telemetry_humidity.device_short_addr = 0x2201;
+    telemetry_humidity.value_u32 = 4242U;
+    telemetry_humidity.telemetry_kind = core::CoreTelemetryKind::kHumidityCentiPercent;
+    telemetry_humidity.telemetry_i32 = 4750;
+    telemetry_humidity.telemetry_valid = true;
+    assert(runtime.post_event(telemetry_humidity));
     core::CoreEvent telemetry_occupancy{};
     telemetry_occupancy.type = core::CoreEventType::kDeviceTelemetryUpdated;
     telemetry_occupancy.device_short_addr = 0x2201;
@@ -179,6 +187,7 @@ int main() {
     assert(devices_response.find("\"last_report_at\":4242") != std::string::npos);
     assert(devices_response.find("\"stale\":false") != std::string::npos);
     assert(devices_response.find("\"temperature_c\":21.50") != std::string::npos);
+    assert(devices_response.find("\"humidity_percent\":47.50") != std::string::npos);
     assert(devices_response.find("\"occupancy\":\"occupied\"") != std::string::npos);
     assert(devices_response.find("\"contact\":{\"state\":\"open\",\"tamper\":true,\"battery_low\":true}") != std::string::npos);
     assert(devices_response.find("\"battery\":{\"percent\":74,\"voltage_mv\":3000}") != std::string::npos);

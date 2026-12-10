@@ -154,6 +154,8 @@ bool ConfigManager::load() noexcept {
         default_policy_for_class(ReportingDeviceClass::kMotion);
     reporting_policy_defaults_[reporting_device_class_index(ReportingDeviceClass::kContact)] =
         default_policy_for_class(ReportingDeviceClass::kContact);
+    reporting_policy_defaults_[reporting_device_class_index(ReportingDeviceClass::kHumidity)] =
+        default_policy_for_class(ReportingDeviceClass::kHumidity);
     dirty_ = false;
 
     bool schema_key_missing = false;
@@ -444,7 +446,8 @@ bool ConfigManager::dirty() const noexcept {
 bool ConfigManager::valid_reporting_device_class(ReportingDeviceClass device_class) noexcept {
     return device_class == ReportingDeviceClass::kTemperature ||
            device_class == ReportingDeviceClass::kMotion ||
-           device_class == ReportingDeviceClass::kContact;
+           device_class == ReportingDeviceClass::kContact ||
+           device_class == ReportingDeviceClass::kHumidity;
 }
 
 std::size_t ConfigManager::reporting_device_class_index(ReportingDeviceClass device_class) noexcept {
@@ -455,6 +458,8 @@ std::size_t ConfigManager::reporting_device_class_index(ReportingDeviceClass dev
             return 1U;
         case ReportingDeviceClass::kContact:
             return 2U;
+        case ReportingDeviceClass::kHumidity:
+            return 3U;
         case ReportingDeviceClass::kUnknown:
         default:
             return 0U;
@@ -490,6 +495,14 @@ ConfigManager::ReportingPolicyDefault ConfigManager::default_policy_for_class(Re
             policy.max_interval_seconds = 300U;
             policy.reportable_change = 0U;
             policy.capability_flags = 0x04U;
+            break;
+        case ReportingDeviceClass::kHumidity:
+            // Relative Humidity Measurement cluster (0x0405), measuredValue (0x0000) in 0.01 %RH.
+            policy.cluster_id = 0x0405U;
+            policy.min_interval_seconds = 5U;
+            policy.max_interval_seconds = 300U;
+            policy.reportable_change = 100U;
+            policy.capability_flags = 0x08U;
             break;
         case ReportingDeviceClass::kUnknown:
         default:

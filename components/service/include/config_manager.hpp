@@ -16,13 +16,14 @@ public:
     static constexpr uint8_t kDefaultMaxCommandRetries = 1;
     static constexpr uint8_t kMaxCommandRetries = 5;
     static constexpr std::size_t kMaxReportingProfiles = 16;
-    static constexpr std::size_t kReportingDeviceClassCount = 3;
+    static constexpr std::size_t kReportingDeviceClassCount = 4;
 
     enum class ReportingDeviceClass : uint8_t {
         kUnknown = 0,
         kTemperature = 1,
         kMotion = 2,
         kContact = 3,
+        kHumidity = 4,
     };
 
     struct ReportingProfileKey {

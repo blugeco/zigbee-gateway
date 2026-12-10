@@ -50,6 +50,10 @@ struct CoreDeviceRecord {
     bool stale{false};
     int16_t temperature_centi_c{0};
     bool has_temperature{false};
+    // Relative humidity in hundredths of a percent RH (0..10000). Kept
+    // independent of temperature: a device may report either, both or none.
+    int16_t humidity_centi_percent{0};
+    bool has_humidity{false};
     CoreOccupancyState occupancy_state{CoreOccupancyState::kUnknown};
     CoreContactState contact_state{CoreContactState::kUnknown};
     bool contact_tamper{false};

@@ -327,6 +327,8 @@ struct DevicesApiDeviceSnapshot {
     bool stale{false};
     bool has_temperature{false};
     int16_t temperature_centi_c{0};
+    bool has_humidity{false};
+    int16_t humidity_centi_percent{0};
     DeviceOccupancyState occupancy_state{DeviceOccupancyState::kUnknown};
     DeviceContactState contact_state{DeviceContactState::kUnknown};
     bool contact_tamper{false};
@@ -360,6 +362,8 @@ struct MqttBridgeDeviceSnapshot {
     bool power_on{false};
     bool has_temperature{false};
     int16_t temperature_centi_c{0};
+    bool has_humidity{false};
+    int16_t humidity_centi_percent{0};
     DeviceOccupancyState occupancy_state{DeviceOccupancyState::kUnknown};
     DeviceContactState contact_state{DeviceContactState::kUnknown};
     bool contact_tamper{false};

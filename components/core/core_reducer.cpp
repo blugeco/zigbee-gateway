@@ -150,6 +150,24 @@ bool apply_telemetry_update(CoreReduceResult* out, const CoreEvent& event) noexc
             device.has_temperature = false;
             changed = true;
         }
+    } else if (event.telemetry_kind == CoreTelemetryKind::kHumidityCentiPercent) {
+        // Relative humidity is valid in 0.00..100.00 %RH; the Service layer
+        // already rejects out-of-range and ZCL-invalid frames, and Core clamps
+        // defensively so a malformed normalized value can never overflow.
+        const int32_t raw_humidity = event.telemetry_i32;
+        const int16_t next_humidity = raw_humidity <= 0 ? static_cast<int16_t>(0)
+                                        : (raw_humidity >= 10000 ? static_cast<int16_t>(10000)
+                                                                : static_cast<int16_t>(raw_humidity));
+        if (event.telemetry_valid) {
+            if (!device.has_humidity || device.humidity_centi_percent != next_humidity) {
+                device.humidity_centi_percent = next_humidity;
+                device.has_humidity = true;
+                changed = true;
+            }
+        } else if (device.has_humidity) {
+            device.has_humidity = false;
+            changed = true;
+        }
     } else if (event.telemetry_kind == CoreTelemetryKind::kOccupancy) {
         CoreOccupancyState next_state = CoreOccupancyState::kUnknown;
         if (event.telemetry_valid) {

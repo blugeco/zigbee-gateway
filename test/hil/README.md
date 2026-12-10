@@ -100,6 +100,50 @@ FORCE_REMOVE_TIMEOUT_MS=15000 \
 scripts/run_gateway_matter_hil_smoke.sh
 ```
 
+SNZB-02P humidity (0x0405) HIL smoke:
+
+```bash
+GW_BASE_URL=http://192.168.178.171 \
+MQTT_HOST=192.168.178.65 \
+MQTT_USER=... \
+MQTT_PASS=... \
+EXPECTED_MODEL=SNZB-02P \
+scripts/run_gateway_snzb02p_humidity_hil_smoke.sh
+```
+
+Useful environment variables for the humidity smoke:
+
+```bash
+GW_BASE_URL=http://192.168.178.171 \
+JOIN_SECONDS=60 \
+REPORT_READY_SEC=120 \
+CHANGE_READY_SEC=300 \
+GATEWAY_READY_SEC=30 \
+APPLY_REPORTING=1 \
+KEEP_DEVICE=0 \
+EXPECTED_MODEL=SNZB-02P \
+scripts/run_gateway_snzb02p_humidity_hil_smoke.sh
+```
+
+The humidity runner verifies the whole 0x0405 vertical slice on real RF hardware:
+
+1. a joined device whose model matches `EXPECTED_MODEL` (default `SNZB-02P`);
+2. a first temperature (0x0402) **and** humidity (0x0405) report in `GET /api/devices`
+   (`temperature_c` and `humidity_percent` both non-null);
+3. humidity range (0.00..100.00) and two-decimal rendering;
+4. optional re-apply of the humidity reporting profile (endpoint 1, cluster 1029,
+   5 s / 300 s / change 100);
+5. with `MQTT_HOST` set: retained telemetry carries `humidity_percent`, and the
+   Home Assistant Discovery entity `homeassistant/sensor/zigbee_gateway/zgw_<addr>_humidity/config`
+   is published with `device_class=humidity`, unit `%` and `state_class=measurement`;
+6. an interactive humidity-change check (breathe on the sensor or move it to a more
+   humid room) that confirms the gateway publishes the new value;
+7. removal of the joined device unless `KEEP_DEVICE=1`.
+
+Note: `INV` values such as the `0xFFFF` invalid marker cannot be provoked from the
+operator side; they are covered by host unit tests. Any observed `100.00 %` reading
+is reported as a warning so it can be cross-checked against the device.
+
 ## Operator Actions
 
 The runner pauses only when physical interaction is required:
@@ -116,6 +160,12 @@ The MQTT runner pauses only when physical interaction is required:
 The Matter bridge runner pauses only when physical interaction is required:
 
 - put one new Zigbee end device into pairing mode.
+
+The humidity runner pauses only when physical interaction is required:
+
+- put the SNZB-02P into pairing mode;
+- change the humidity around the sensor (MQTT runs only);
+- confirm removal of the joined device.
 
 Everything else is verified through the public HTTP API.
 

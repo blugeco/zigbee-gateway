@@ -31,6 +31,8 @@ bool telemetry_fields_equal(
     const service::MqttBridgeDeviceSnapshot& b) noexcept {
     return a.has_temperature == b.has_temperature &&
            a.temperature_centi_c == b.temperature_centi_c &&
+           a.has_humidity == b.has_humidity &&
+           a.humidity_centi_percent == b.humidity_centi_percent &&
            a.occupancy_state == b.occupancy_state &&
            a.contact_state == b.contact_state &&
            a.contact_tamper == b.contact_tamper &&
@@ -104,6 +106,8 @@ bool build_telemetry_publication(
     MqttSensorSnapshot snapshot{};
     snapshot.has_temperature = device.has_temperature;
     snapshot.temperature_centi_c = device.temperature_centi_c;
+    snapshot.has_humidity = device.has_humidity;
+    snapshot.humidity_centi_percent = device.humidity_centi_percent;
     snapshot.occupancy = device.occupancy_state;
     snapshot.contact_state = device.contact_state;
     snapshot.contact_tamper = device.contact_tamper;

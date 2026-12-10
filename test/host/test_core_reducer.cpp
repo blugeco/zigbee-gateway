@@ -150,6 +150,56 @@ int main() {
     assert(device->has_temperature);
     assert(device->temperature_centi_c == 2150);
 
+    // Humidity is an independent measurement: a humidity report alone must set
+    // humidity without touching the temperature already stored.
+    core::CoreEvent humidity_event{};
+    humidity_event.type = core::CoreEventType::kDeviceTelemetryUpdated;
+    humidity_event.device_short_addr = 0x1234;
+    humidity_event.value_u32 = 4343;
+    humidity_event.telemetry_kind = core::CoreTelemetryKind::kHumidityCentiPercent;
+    humidity_event.telemetry_i32 = 4750;
+    humidity_event.telemetry_valid = true;
+    const core::CoreReduceResult humidity_result = core::core_reduce(telemetry_result.next, humidity_event);
+    assert(humidity_result.next.revision == telemetry_result.next.revision + 1);
+    device = find_device(humidity_result.next, 0x1234);
+    assert(device != nullptr);
+    assert(device->has_humidity);
+    assert(device->humidity_centi_percent == 4750);
+    assert(device->has_temperature);
+    assert(device->temperature_centi_c == 2150);
+
+    // Repeating the same humidity must not bump the revision.
+    const core::CoreReduceResult humidity_repeat = core::core_reduce(humidity_result.next, humidity_event);
+    assert(humidity_repeat.next.revision == humidity_result.next.revision);
+
+    // A humidity reading clears humidity only, never temperature.
+    core::CoreEvent humidity_invalid = humidity_event;
+    humidity_invalid.value_u32 = 4443;
+    humidity_invalid.telemetry_valid = false;
+    const core::CoreReduceResult humidity_invalid_result = core::core_reduce(humidity_result.next, humidity_invalid);
+    device = find_device(humidity_invalid_result.next, 0x1234);
+    assert(device != nullptr);
+    assert(!device->has_humidity);
+    assert(device->has_temperature);
+    assert(device->temperature_centi_c == 2150);
+
+    // Defensive clamp: out-of-range normalized values saturate at 100.00 %RH.
+    core::CoreEvent humidity_over_range = humidity_event;
+    humidity_over_range.telemetry_i32 = 42000;
+    const core::CoreReduceResult humidity_clamped = core::core_reduce(humidity_invalid_result.next, humidity_over_range);
+    device = find_device(humidity_clamped.next, 0x1234);
+    assert(device != nullptr);
+    assert(device->has_humidity);
+    assert(device->humidity_centi_percent == 10000);
+
+    // A later temperature report must not clear or invent humidity.
+    const core::CoreReduceResult humidity_kept = core::core_reduce(humidity_clamped.next, telemetry_updated);
+    device = find_device(humidity_kept.next, 0x1234);
+    assert(device != nullptr);
+    assert(device->has_humidity);
+    assert(device->humidity_centi_percent == 10000);
+    assert(device->has_temperature);
+
     core::CoreEvent telemetry_invalid = telemetry_updated;
     telemetry_invalid.value_u32 = 4343;
     telemetry_invalid.telemetry_valid = false;

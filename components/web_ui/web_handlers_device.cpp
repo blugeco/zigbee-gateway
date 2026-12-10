@@ -141,11 +141,13 @@ esp_err_t devices_get_handler(httpd_req_t* req) {
         const char* contact_state = contact_state_to_string(device.contact_state);
 
         char temperature_c_buf[24]{};
+        char humidity_percent_buf[24]{};
         char battery_percent_buf[16]{};
         char battery_voltage_buf[16]{};
         char lqi_buf[16]{};
         char rssi_buf[16]{};
         const char* temperature_c = "null";
+        const char* humidity_percent = "null";
         const char* battery_percent = "null";
         const char* battery_voltage_mv = "null";
         const char* lqi = "null";
@@ -157,6 +159,17 @@ esp_err_t devices_get_handler(httpd_req_t* req) {
                 return ESP_FAIL;
             }
             temperature_c = temperature_c_buf;
+        }
+        if (device.has_humidity) {
+            const int humidity_written = std::snprintf(
+                humidity_percent_buf,
+                sizeof(humidity_percent_buf),
+                "%.2f",
+                static_cast<double>(device.humidity_centi_percent) / 100.0);
+            if (humidity_written <= 0 || humidity_written >= static_cast<int>(sizeof(humidity_percent_buf))) {
+                return ESP_FAIL;
+            }
+            humidity_percent = humidity_percent_buf;
         }
         if (device.has_battery) {
             const int battery_pct_written =
@@ -203,7 +216,7 @@ esp_err_t devices_get_handler(httpd_req_t* req) {
             chunk,
             sizeof(chunk),
             "%s{\"short_addr\":%u,\"online\":%s,\"power_on\":%s,\"reporting_state\":\"%s\",\"last_report_at\":%lu,\"stale\":%s,"
-            "\"temperature_c\":%s,\"occupancy\":\"%s\",\"contact\":{\"state\":\"%s\",\"tamper\":%s,\"battery_low\":%s},"
+            "\"temperature_c\":%s,\"humidity_percent\":%s,\"occupancy\":\"%s\",\"contact\":{\"state\":\"%s\",\"tamper\":%s,\"battery_low\":%s},"
             "\"battery\":{\"percent\":%s,\"voltage_mv\":%s},\"lqi\":%s,\"rssi\":%s,"
             "\"force_remove_armed\":%s,\"force_remove_ms_left\":%lu,"
             "\"identity_status\":\"%s\",\"manufacturer\":\"%s\",\"model\":\"%s\"}",
@@ -215,6 +228,7 @@ esp_err_t devices_get_handler(httpd_req_t* req) {
             static_cast<unsigned long>(last_report_at),
             stale ? "true" : "false",
             temperature_c,
+            humidity_percent,
             occupancy_state,
             contact_state,
             device.contact_tamper ? "true" : "false",
