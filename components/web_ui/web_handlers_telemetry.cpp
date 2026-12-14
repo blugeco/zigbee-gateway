@@ -14,8 +14,12 @@ namespace {
 
 using Result = service::TelemetryLog::Result;
 constexpr char kBatchHeader[] = "X-Telemetry-Batch";
+#ifdef CONFIG_ZGW_TELEMETRY_EXPORT_TOKEN
 constexpr char kBearer[] = "Bearer " CONFIG_ZGW_TELEMETRY_EXPORT_TOKEN;
-constexpr std::size_t kTokenLength = sizeof(CONFIG_ZGW_TELEMETRY_EXPORT_TOKEN) - 1;
+#else
+constexpr char kBearer[] = "Bearer ";
+#endif
+constexpr std::size_t kTokenLength = sizeof(kBearer) - sizeof("Bearer ");
 
 bool authorized(httpd_req_t* request) noexcept {
     if (kTokenLength < 32 || kTokenLength > 128) {
