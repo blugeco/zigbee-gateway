@@ -20,10 +20,11 @@ constexpr const char* kTag = LOG_TAG_WEB_SERVER;
 }
 #endif
 
-WebServer::WebServer(service::ServiceRuntimeApi& runtime) noexcept
+WebServer::WebServer(service::ServiceRuntimeApi& runtime, service::TelemetryLog* telemetry_log) noexcept
     : runtime_(&runtime) {
     route_context_.runtime = runtime_;
     route_context_.next_correlation_id = &next_correlation_id_;
+    route_context_.telemetry_log = telemetry_log;
 }
 
 bool WebServer::start() noexcept {
@@ -37,8 +38,8 @@ bool WebServer::start() noexcept {
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.uri_match_fn = httpd_uri_match_wildcard;
-    // Keep headroom for future API additions.
-    config.max_uri_handlers = 24;
+    // The telemetry API adds a download route and a separate acknowledgement route.
+    config.max_uri_handlers = route_context_.telemetry_log == nullptr ? 25 : 27;
 #ifdef ESP_PLATFORM
     // Keep the HTTPD socket ceiling modest so MQTT and other system paths still
     // retain headroom in the tiny ESP32-C6 socket budget.

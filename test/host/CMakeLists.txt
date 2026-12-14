@@ -211,6 +211,11 @@ target_link_libraries(test_state_persistence_coordinator PRIVATE service_host)
 zg_apply_component_compile_policy(test_state_persistence_coordinator)
 add_test(NAME test_state_persistence_coordinator COMMAND test_state_persistence_coordinator)
 
+add_executable(test_telemetry_log test_telemetry_log.cpp ../../components/service/telemetry_log.cpp)
+target_link_libraries(test_telemetry_log PRIVATE service_host)
+zg_apply_component_compile_policy(test_telemetry_log)
+add_test(NAME test_telemetry_log COMMAND test_telemetry_log)
+
 add_executable(test_service_network_reconnect test_service_network_reconnect.cpp)
 target_link_libraries(test_service_network_reconnect PRIVATE service_host)
 zg_apply_component_compile_policy(test_service_network_reconnect)

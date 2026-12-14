@@ -11,6 +11,8 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_tls_errors.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "mqtt_client.h"
 
 #include "log_tags.h"
@@ -47,6 +49,10 @@ static void hal_mqtt_reset_runtime_flags(void);
 
 #ifdef ESP_PLATFORM
 static const char* kTag = LOG_TAG_HAL_MQTT;
+static StaticSemaphore_t s_lifecycle_storage;
+static SemaphoreHandle_t s_lifecycle_lock;
+static bool s_paused_for_ota;
+static bool s_user_enabled;
 static void hal_mqtt_event_handler(void* handler_args, esp_event_base_t base, int32_t event_id, void* event_data);
 
 static const char* hal_mqtt_configured_uri(void) {
@@ -288,6 +294,9 @@ hal_mqtt_status_t hal_mqtt_init(const hal_mqtt_config_t* config) {
         ESP_LOGI(kTag, "MQTT transport disabled");
         return HAL_MQTT_STATUS_DISABLED;
     }
+    if (s_lifecycle_lock == NULL) {
+        s_lifecycle_lock = xSemaphoreCreateMutexStatic(&s_lifecycle_storage);
+    }
 
     const hal_mqtt_status_t config_status = hal_mqtt_apply_config(config);
     if (config_status != HAL_MQTT_STATUS_OK) {
@@ -308,6 +317,56 @@ hal_mqtt_status_t hal_mqtt_init(const hal_mqtt_config_t* config) {
     return HAL_MQTT_STATUS_OK;
 #endif
 }
+
+#ifdef ESP_PLATFORM
+// Callers hold the lifecycle lock. MQTT callbacks never take this lock because stop waits for them.
+static hal_mqtt_status_t hal_mqtt_apply_preference_unlocked(bool enabled) {
+    if (s_paused_for_ota) {
+        return HAL_MQTT_STATUS_OK;
+    }
+    if (!enabled) {
+        return g_hal_mqtt.initialized ? hal_mqtt_stop() : HAL_MQTT_STATUS_OK;
+    }
+    const hal_mqtt_status_t restored = hal_mqtt_restore_resources();
+    return restored == HAL_MQTT_STATUS_OK ? hal_mqtt_start() : restored;
+}
+
+hal_mqtt_status_t hal_mqtt_apply_user_preference(bool enabled) {
+    if (s_lifecycle_lock == NULL) {
+        return HAL_MQTT_STATUS_NOT_INITIALIZED;
+    }
+    xSemaphoreTake(s_lifecycle_lock, portMAX_DELAY);
+    s_user_enabled = enabled;
+    const hal_mqtt_status_t result = hal_mqtt_apply_preference_unlocked(enabled);
+    xSemaphoreGive(s_lifecycle_lock);
+    return result;
+}
+
+hal_mqtt_status_t hal_mqtt_pause_for_ota(hal_mqtt_status_t* release_status) {
+    if (s_lifecycle_lock == NULL) {
+        return HAL_MQTT_STATUS_NOT_INITIALIZED;
+    }
+    xSemaphoreTake(s_lifecycle_lock, portMAX_DELAY);
+    const hal_mqtt_status_t stopped = g_hal_mqtt.initialized ? hal_mqtt_stop() : HAL_MQTT_STATUS_OK;
+    if (stopped == HAL_MQTT_STATUS_OK) {
+        s_paused_for_ota = true;
+        *release_status = hal_mqtt_release_resources();
+    }
+    xSemaphoreGive(s_lifecycle_lock);
+    return stopped;
+}
+
+hal_mqtt_status_t hal_mqtt_resume_after_ota(void) {
+    if (s_lifecycle_lock == NULL) {
+        return HAL_MQTT_STATUS_NOT_INITIALIZED;
+    }
+    xSemaphoreTake(s_lifecycle_lock, portMAX_DELAY);
+    s_paused_for_ota = false;
+    const hal_mqtt_status_t result = hal_mqtt_apply_preference_unlocked(s_user_enabled);
+    xSemaphoreGive(s_lifecycle_lock);
+    return result;
+}
+#endif
 
 hal_mqtt_status_t hal_mqtt_register_callbacks(const hal_mqtt_callbacks_t* callbacks, void* context) {
     if (callbacks == NULL) {

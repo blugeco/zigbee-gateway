@@ -2,19 +2,25 @@
 /* Copyright (C) 2026 Alex.K. */
 
 #include "core_registry.hpp"
+#include <ctime>
 #include <inttypes.h>
 #include "effect_executor.hpp"
 #include "esp_log.h"
+#include "esp_random.h"
+#include "esp_sntp.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "hal_matter.h"
 #include "hal_mdns.h"
+#include "hal_spiffs.h"
 #include "log_tags.h"
 #include "matter_bridge.hpp"
 #include "mqtt_bridge.hpp"
 #include "ota_bootstrap.hpp"
 #include "sdkconfig.h"
 #include "service_runtime.hpp"
+#include "telemetry_log.hpp"
 #include "web_server.hpp"
 
 namespace {
@@ -26,13 +32,47 @@ constexpr TickType_t kDeferredZigbeeStartDelayTicks = pdMS_TO_TICKS(15000);
 constexpr const char* kDeferredZigbeeTaskName = "zigbee_start";
 constexpr uint32_t kDeferredZigbeeTaskStackSize = 4096U;
 constexpr UBaseType_t kDeferredZigbeeTaskPriority = 4U;
+constexpr TickType_t kTelemetrySamplePeriod = pdMS_TO_TICKS(5U * 60U * 1000U);
+constexpr int64_t kEarliestTelemetryUnixTime = 1704067200;  // 2024-01-01 UTC.
 
 core::CoreRegistry g_registry;
 service::EffectExecutor g_effect_executor;
 service::ServiceRuntime g_runtime(g_registry, g_effect_executor);
-web_ui::WebServer g_web_server(g_runtime);
+service::TelemetryLog g_telemetry_log(HAL_TELEMETRY_MOUNT_PATH "/active", HAL_TELEMETRY_MOUNT_PATH "/export");
+web_ui::WebServer g_web_server(g_runtime, &g_telemetry_log);
 mqtt_bridge::MqttBridge g_mqtt;
 matter_bridge::MatterBridge g_matter;
+
+void telemetry_task(void*) {
+    if (hal_spiffs_mount_telemetry() != 0) {
+        ESP_LOGE(kTag, "Telemetry partition could not be mounted");
+        vTaskDelete(nullptr);
+        return;
+    }
+    const uint64_t boot_id_high = esp_random();
+    g_telemetry_log.start((boot_id_high << 32U) | esp_random());
+    ESP_LOGI(kTag, "Telemetry log ready, sampling every five minutes");
+
+    static char ntp_server[] = CONFIG_ZGW_TELEMETRY_NTP_SERVER;
+    if (ntp_server[0] != '\0') {
+        esp_sntp_setoperatingmode(SNTP_OPMODE_POLL);
+        esp_sntp_setservername(0, ntp_server);
+        esp_sntp_init();
+    }
+
+    TickType_t last_sample = xTaskGetTickCount();
+    for (;;) {
+        vTaskDelayUntil(&last_sample, kTelemetrySamplePeriod);
+        const int64_t now = std::time(nullptr);
+        const uint64_t uptime_ms = static_cast<uint64_t>(esp_timer_get_time()) / 1000U;
+        const auto result = g_telemetry_log.sample(g_registry, uptime_ms, now >= kEarliestTelemetryUnixTime ? now : 0);
+        if (result == service::TelemetryLog::Result::kFull) {
+            ESP_LOGW(kTag, "Telemetry log full. Export and acknowledge the pending readings to free space");
+        } else if (result != service::TelemetryLog::Result::kOk && result != service::TelemetryLog::Result::kEmpty) {
+            ESP_LOGW(kTag, "Telemetry sample could not be saved");
+        }
+    }
+}
 
 void deferred_zigbee_start_task(void* arg) {
     auto* runtime = static_cast<service::ServiceRuntime*>(arg);
@@ -147,11 +187,8 @@ extern "C" void app_main(void) {
             config_report.to_schema_version);
     }
 
-    if (!g_web_server.start()) {
-        ESP_LOGE(kTag, "Web server start failed");
-        while (true) {
-            vTaskDelay(pdMS_TO_TICKS(1000));
-        }
+    if (xTaskCreate(&telemetry_task, "telemetry", 6144U, nullptr, 3U, nullptr) != pdPASS) {
+        ESP_LOGE(kTag, "Telemetry task creation failed");
     }
 
     if (!caps.mqtt_available) {
@@ -163,6 +200,13 @@ extern "C" void app_main(void) {
             while (true) {
                 vTaskDelay(pdMS_TO_TICKS(1000));
             }
+        }
+    }
+
+    if (!g_web_server.start()) {
+        ESP_LOGE(kTag, "Web server start failed");
+        while (true) {
+            vTaskDelay(pdMS_TO_TICKS(1000));
         }
     }
 

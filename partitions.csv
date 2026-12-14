@@ -1,5 +1,5 @@
 # Name,      Type, SubType, Offset,   Size,   Flags
-# ESP32-C6 baseline: 8MB flash, custom table for Zigbee gateway.
+# ESP32-C6: preserve the first 8 MiB and dedicate the upper 8 MiB to telemetry.
 # Note: if you increase bootloader size, verify offsets to avoid overlap.
 nvs,         data, nvs,     0x9000,   0x6000,
 otadata,     data, ota,     0xf000,   0x2000,
@@ -10,3 +10,4 @@ zb_storage,  data, fat,     0x520000, 0x10000,
 zb_fct,      data, fat,     0x530000, 0x4000,
 coredump,    data, coredump,0x534000, 0x10000,
 storage,     data, spiffs,  0x544000, 0x2bc000,
+telemetry,   data, spiffs,  0x800000, 0x800000,

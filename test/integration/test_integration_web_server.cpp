@@ -119,7 +119,7 @@ int main() {
     assert(server.started());
     assert(g_httpd_start_calls == 1);
     assert(g_register_routes_calls == 1);
-    assert(g_last_max_uri_handlers == 24);
+    assert(g_last_max_uri_handlers == 25);
     assert(g_last_uri_match_fn == httpd_uri_match_wildcard);
     assert(g_last_register_handle == reinterpret_cast<void*>(0xBEEF));
     assert(g_last_register_context != nullptr);

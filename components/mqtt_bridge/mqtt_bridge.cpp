@@ -32,6 +32,7 @@ namespace {
 constexpr const char* kTag = LOG_TAG_MQTT_BRIDGE;
 hal_mqtt_config_t build_transport_config() noexcept {
     hal_mqtt_config_t config{};
+#ifdef CONFIG_ZGW_MQTT_TRANSPORT_ENABLED
     config.broker_uri = CONFIG_ZGW_MQTT_BROKER_URI;
     config.client_id = CONFIG_ZGW_MQTT_CLIENT_ID;
 #if defined(CONFIG_ZGW_MQTT_USERNAME)
@@ -44,6 +45,7 @@ hal_mqtt_config_t build_transport_config() noexcept {
     config.network_timeout_ms = CONFIG_ZGW_MQTT_NETWORK_TIMEOUT_MS;
     config.reconnect_timeout_ms = CONFIG_ZGW_MQTT_RECONNECT_TIMEOUT_MS;
     config.auto_reconnect = true;
+#endif
     return config;
 }
 
@@ -83,7 +85,7 @@ const service::MqttBridgeDeviceSnapshot* find_cached_device_by_short(
 bool MqttBridge::start() noexcept {
     reset_sync_cache();
 #ifdef ESP_PLATFORM
-    transport_enabled_.store(start_transport(), std::memory_order_release);
+    transport_configured_ = initialize_transport();
 #else
     transport_enabled_.store(true, std::memory_order_release);
     set_runtime_status(true, true, MqttConnectionError::kNone);
@@ -460,7 +462,9 @@ void MqttBridge::on_transport_message(
     const uint8_t* payload,
     const std::size_t payload_len) noexcept {
     auto* bridge = static_cast<MqttBridge*>(context);
-    if (bridge == nullptr || topic == nullptr || payload == nullptr || topic_len == 0U || payload_len == 0U) {
+    if (bridge == nullptr || bridge->runtime_ == nullptr || !bridge->runtime_->mqtt_requested() ||
+        topic == nullptr || payload == nullptr ||
+        topic_len == 0U || payload_len == 0U) {
         return;
     }
 
@@ -487,7 +491,23 @@ void MqttBridge::task_entry(void* arg) noexcept {
 }
 
 void MqttBridge::run_loop() noexcept {
+    bool applied = false;
+    bool previous_request = false;
     while (started()) {
+        const bool requested = runtime_->mqtt_requested();
+        if (transport_configured_ && (!applied || requested != previous_request)) {
+            transport_enabled_.store(false, std::memory_order_release);
+            reset_sync_cache();
+            const auto status = hal_mqtt_apply_user_preference(requested);
+            applied = status == HAL_MQTT_STATUS_OK;
+            previous_request = requested;
+            transport_enabled_.store(applied && requested, std::memory_order_release);
+            service::RuntimeLockGuard guard(state_lock_);
+            const auto error = applied ? (requested ? MqttConnectionError::kNone : MqttConnectionError::kDisabled)
+                                       : (requested ? MqttConnectionError::kStartFailed : MqttConnectionError::kStopFailed);
+            set_runtime_status(requested || !applied, applied && requested && hal_mqtt_is_connected(), error);
+            publish_runtime_status();
+        }
         (void)publish_pending_publications();
         (void)sync_runtime_snapshot();
         (void)publish_pending_publications();
@@ -523,7 +543,7 @@ bool MqttBridge::ensure_task_started() noexcept {
     return true;
 }
 
-bool MqttBridge::start_transport() noexcept {
+bool MqttBridge::initialize_transport() noexcept {
     hal_mqtt_callbacks_t callbacks{};
     callbacks.on_connected = &MqttBridge::on_transport_connected;
     callbacks.on_disconnected = &MqttBridge::on_transport_disconnected;
@@ -559,15 +579,6 @@ bool MqttBridge::start_transport() noexcept {
         return false;
     }
 
-    const hal_mqtt_status_t start_status = hal_mqtt_start();
-    if (start_status != HAL_MQTT_STATUS_OK) {
-        ESP_LOGW(kTag, "MQTT transport start failed status=%d", static_cast<int>(start_status));
-        handle_transport_error(MqttConnectionError::kStartFailed);
-        return false;
-    }
-
-    set_runtime_status(true, false, MqttConnectionError::kNone);
-    publish_runtime_status();
     return true;
 }
 

@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "connectivity_manager.hpp"
 #include "core_events.hpp"
 #include "runtime_lock.hpp"
 
@@ -24,6 +25,7 @@ enum class NetworkOperationType : uint8_t {
     kCredentialsStatus = 3,
     kOpenJoinWindow = 4,
     kRemoveDevice = 5,
+    kSetMqttEnabled = 6,
 };
 
 enum class NetworkOperationStatus : uint8_t {
@@ -44,11 +46,11 @@ struct NetworkRequest {
     NetworkOperationType operation{NetworkOperationType::kUnknown};
     bool force_remove{false};
     bool save_credentials{false};
+    bool mqtt_enabled{false};
     uint32_t force_remove_timeout_ms{0};
     uint16_t join_window_seconds{0};
     uint16_t device_short_addr{core::kUnknownDeviceShortAddr};
-    char ssid[33]{};
-    char password[65]{};
+    WifiCredentials wifi{};
 };
 
 struct NetworkResult {
@@ -77,6 +79,7 @@ struct PendingStaConnect {
 class NetworkManager {
 public:
     static constexpr std::size_t kRequestQueueCapacity = 8;
+    static constexpr char kMqttEnabledKey[] = "mqtt_enabled_v1";
 
     bool handle_event(const core::CoreEvent& event) noexcept;
     bool refresh_requested() const noexcept;

@@ -3,6 +3,8 @@
 
 #include "connectivity_manager.hpp"
 
+#include <cstring>
+
 #include "hal_nvs.h"
 #include "hal_wifi.h"
 #include "hal_zigbee.h"
@@ -30,6 +32,7 @@ constexpr const char* kTag = LOG_TAG_SERVICE_RUNTIME;
 constexpr uint32_t kServiceZigbeePrimaryChannelMask = (1UL << 13);
 constexpr uint8_t kServiceZigbeeMaxChildren = 16U;
 constexpr uint8_t kAutoconnectRetryLimit = 5U;
+constexpr char kWifiCredentialsKey[] = "wifi_creds_v1";
 
 bool is_deadline_reached(uint32_t now_ms, uint32_t deadline_ms) noexcept {
     return static_cast<int32_t>(now_ms - deadline_ms) >= 0;
@@ -83,6 +86,24 @@ bool ConnectivityManager::start_provisioning_ap(const char* ssid, const char* pa
     return hal_wifi_start_ap(ssid, password) == HAL_WIFI_STATUS_OK;
 }
 
+bool ConnectivityManager::save_wifi_credentials(const WifiCredentials& credentials) noexcept {
+    return hal_nvs_set_blob(kWifiCredentialsKey, &credentials, sizeof(credentials)) == HAL_NVS_STATUS_OK;
+}
+
+bool ConnectivityManager::load_wifi_credentials(WifiCredentials& credentials) noexcept {
+    uint32_t size = 0;
+    const auto status = hal_nvs_get_blob(kWifiCredentialsKey, &credentials, sizeof(credentials), &size);
+    if (status == HAL_NVS_STATUS_NOT_FOUND) {
+        // Older firmware wrote two keys, including an empty password for open Wi-Fi.
+        return hal_nvs_get_str("wifi_ssid", credentials.ssid, sizeof(credentials.ssid)) == HAL_NVS_STATUS_OK &&
+               credentials.ssid[0] != '\0' &&
+               hal_nvs_get_str("wifi_password", credentials.password, sizeof(credentials.password)) == HAL_NVS_STATUS_OK;
+    }
+    return status == HAL_NVS_STATUS_OK && size == sizeof(credentials) && credentials.ssid[0] != '\0' &&
+           std::memchr(credentials.ssid, '\0', sizeof(credentials.ssid)) != nullptr &&
+           std::memchr(credentials.password, '\0', sizeof(credentials.password)) != nullptr;
+}
+
 ConnectivityAutoconnectResult ConnectivityManager::autoconnect_from_saved_credentials(ServiceRuntime& runtime) noexcept {
     const uint32_t now = runtime.monotonic_now_ms();
     if (next_autoconnect_attempt_ms_ != 0 && !is_deadline_reached(now, next_autoconnect_attempt_ms_)) {
@@ -95,17 +116,12 @@ ConnectivityAutoconnectResult ConnectivityManager::autoconnect_from_saved_creden
         return ConnectivityAutoconnectResult::kConnectFailed;
     }
 
-    char ssid[33]{};
-    if (hal_nvs_get_str("wifi_ssid", ssid, sizeof(ssid)) != HAL_NVS_STATUS_OK || ssid[0] == '\0') {
-        CM_LOGI("Auto-connect skipped: saved Wi-Fi credentials not found");
+    WifiCredentials credentials{};
+    if (!load_wifi_credentials(credentials)) {
+        CM_LOGI("Auto-connect skipped: no complete Wi-Fi credentials saved");
         autoconnect_retry_count_ = kAutoconnectRetryLimit;
         runtime.stats_.current_backoff_ms.store(0U, std::memory_order_relaxed);
         return ConnectivityAutoconnectResult::kCredentialsMissing;
-    }
-
-    char password[65]{};
-    if (hal_nvs_get_str("wifi_password", password, sizeof(password)) != HAL_NVS_STATUS_OK) {
-        password[0] = '\0';
     }
 
     // For the boot-time autoconnect experiment we must explicitly normalize the
@@ -138,7 +154,7 @@ ConnectivityAutoconnectResult ConnectivityManager::autoconnect_from_saved_creden
         }
     }
 
-    if (hal_wifi_connect_sta(ssid, password) != HAL_WIFI_STATUS_OK) {
+    if (hal_wifi_connect_sta(credentials.ssid, credentials.password) != HAL_WIFI_STATUS_OK) {
         const uint32_t delay_ms = (1UL << autoconnect_retry_count_) * 1000U;
         next_autoconnect_attempt_ms_ = now + delay_ms;
         runtime.stats_.current_backoff_ms.store(delay_ms, std::memory_order_relaxed);
@@ -164,8 +180,8 @@ ConnectivityAutoconnectResult ConnectivityManager::autoconnect_from_saved_creden
 }
 
 bool ConnectivityManager::has_saved_wifi_credentials() noexcept {
-    char ssid[33]{};
-    return hal_nvs_get_str("wifi_ssid", ssid, sizeof(ssid)) == HAL_NVS_STATUS_OK && ssid[0] != '\0';
+    WifiCredentials credentials{};
+    return load_wifi_credentials(credentials);
 }
 
 void ConnectivityManager::mark_wifi_credentials_available() noexcept {

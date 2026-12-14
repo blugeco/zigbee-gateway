@@ -6,6 +6,16 @@
 `zigbee-gateway_v5` is an embedded gateway project for ESP32-C6 based on ESP-IDF 5.5.x.
 Focus: stable layered architecture, business-logic isolation from HAL, host-side testability, and strict CI quality gates.
 
+For a first installation, follow the [ESP32-C6 two-sensor setup guide](docs/setup/Two_Sensor_Setup.md) to check your hardware, flash the gateway, and verify temperature and humidity readings.
+
+## Two-Sensor Deployment
+
+- Use an ESP32-C6 with **16 MB of flash**. The existing Wi-Fi, Zigbee, and OTA partitions keep their offsets. The upper **8 MiB** is dedicated to telemetry. To migrate an existing board, set **Flash size** to **16 MB** and flash over USB to update the partition table. A full erase is unnecessary. [Partition table](partitions.csv)
+- The gateway samples the latest temperature and humidity for each identified sensor **every five minutes** and logs the values locally, including during a Wi-Fi outage. The log accepts up to **6 MiB** across active and exported data. Two sensors at 64 bytes per sample would fill that in about **170 days**. At capacity, new samples are skipped until the collector frees space.
+- The collector downloads a CSV batch from `GET /api/telemetry/export`, saves it durably, and sends `POST /api/telemetry/ack` with the returned `X-Telemetry-Batch` ID. An interrupted download keeps the batch available for retry, and new samples continue in the active log. Set a unique token under **Zigbee Gateway → Telemetry log** in `idf.py menuconfig` to enable both endpoints. An optional local NTP server supplies calendar timestamps. Boot ID and uptime are always present. [Setup diagram and API examples](docs/setup/Two_Sensor_Setup.md#local-telemetry-and-raspberry-pi-collection)
+- The planned Raspberry Pi collector uses a private 2.4 GHz Wi-Fi access point for the ESP32 and a separate interface for the home network. Block forwarding between the interfaces and serve any dashboard from the Pi. The ESP32's existing management UI uses plain HTTP, so keep it and the telemetry API on the private segment. The Pi collector and firewall are deployment work. [Production hardening plan](docs/implementation/PRODUCTION_HARDENING_PLAN.md)
+- If you collect readings locally without a broker, click **Disable Home Assistant / MQTT** in the **Network** card. The gateway stops its MQTT client and saves the preference across reboots. **Enable Home Assistant / MQTT** reconnects to the configured broker. [Gateway controls](docs/setup/Using_The_Gateway.md#1-put-the-gateway-on-your-network-first-boot-only)
+
 ## Author
 
 - `Alex.K.`
@@ -116,6 +126,9 @@ scripts/run_gateway_ota_staging_hil.sh
 - [OTA_Implementation.md](docs/implementation/OTA_Implementation.md) - full staged gateway OTA implementation record.
 - [RCP.md](docs/implementation/RCP.md) - separate RCP update plan and open work.
 - [Humidity_Support.md](docs/implementation/Humidity_Support.md) - relative humidity (0x0405) support, data contract, and outstanding hardware tests.
+- [Install_IDF_Py.md](docs/setup/Install_IDF_Py.md) - step-by-step `idf.py` / ESP-IDF toolchain install (manual, Installation Manager, Docker) and troubleshooting.
+- [Two_Sensor_Setup.md](docs/setup/Two_Sensor_Setup.md) - flashing, pairing, five-minute local logging, and the Raspberry Pi collection diagram.
+- [Using_The_Gateway.md](docs/setup/Using_The_Gateway.md) - pairing sensors (join), the reporting lifecycle, and where to see the data (Web UI, HTTP API, MQTT, Home Assistant).
 - [PRODUCTION_HARDENING_PLAN.md](docs/implementation/PRODUCTION_HARDENING_PLAN.md) - approved multi-stage plan (S0-S9) for device identity, control-plane security, versioned persistence, OTA/anti-rollback and release hardening to a verifiable production baseline.
 - [check_arch_invariants.sh](check_arch_invariants.sh) - local architecture gate.
 
@@ -275,8 +288,11 @@ MQTT runtime/read-model observability:
 - `mqtt` object fields:
   - `enabled`
   - `connected`
-  - `last_connect_error` (`none|disabled|init_failed|start_failed|subscribe_failed`)
+  - `available` (compiled into the firmware)
+  - `requested` (saved preference)
+  - `last_connect_error` (`none|disabled|init_failed|start_failed|subscribe_failed|stop_failed`)
   - `broker_endpoint`
+- `POST /api/network/mqtt` accepts `{"enabled":false}` or `{"enabled":true}`. Poll `GET /api/network/result?request_id=<id>` to confirm that the preference was saved.
 - This status is service-owned read model data, not a direct HAL/web coupling.
 
 Matter endpoint mapping contract:
@@ -322,13 +338,13 @@ Module notes: `components/matter_bridge/README.md`.
 
 ## Requirements
 
-- ESP-IDF `v5.5.x` ([`docs/architecture/ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md) pins `v5.5.2`);
+- ESP-IDF `v5.5.x` (`dependencies.lock` records `v5.5.3`);
 - target: `esp32c6`;
 - CMake `>=3.16`;
 - Python 3 and `idf.py`;
 - for host coverage: `gcovr`.
 
-Minimum target hardware requirement: ESP32-C6 with at least 8 MB flash.
+The gateway build requires an ESP32-C6 with at least 16 MB flash. The upper 8 MiB stores the local telemetry log. [Telemetry setup and export](docs/setup/Two_Sensor_Setup.md#local-telemetry-and-raspberry-pi-collection)
 
 ## Can This Be Built With Arduino IDE?
 
@@ -348,7 +364,7 @@ provide:
   custom TLS trust bundle and OTA manifest verification, `esp_wifi`, `mdns` 1.9.x,
   NVS, and FreeRTOS task wiring are all used directly.
 - **Project configuration** - `sdkconfig.defaults` / `sdkconfig.defaults.esp32c6`
-  (Zigbee enabled, ZCZR role, 8 MB flash, custom partition table, rollback enabled,
+  (Zigbee enabled, ZCZR role, 16 MB flash, custom partition table, rollback enabled,
   MQTT Kconfig options) have no Arduino IDE equivalent.
 - **Host testability** - the `core`/`service` layers are compiled on the host by
   `test/host` and `test/integration`; that is an IDF-CMake workflow too.
@@ -397,13 +413,17 @@ source ~/esp/esp-idf/export.sh
 idf.py --version
 ```
 
-The project pins ESP-IDF `v5.5.2` in `dependencies.lock`; the CI container uses
+The dependency lock records ESP-IDF `v5.5.3`. The CI container uses
 `espressif/idf:release-v5.5`.
+
+No `idf.py` yet? The full toolchain install (OS packages, `install.sh`, `export.sh`,
+Installation Manager and Docker options, plus troubleshooting) is in
+[Install_IDF_Py.md](docs/setup/Install_IDF_Py.md).
 
 ### 2. Configure (optional, before the first build)
 
 Defaults come from `sdkconfig.defaults` and `sdkconfig.defaults.esp32c6`, so a fresh
-build already has Zigbee enabled (coordinator/router), 8 MB flash, the custom
+build already has Zigbee enabled (coordinator/router), 16 MB flash, the custom
 `partitions.csv`, OTA rollback and the MQTT Kconfig options. Adjust them with the
 interactive configurator if you need to:
 

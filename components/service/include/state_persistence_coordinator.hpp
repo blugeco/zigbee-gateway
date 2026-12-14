@@ -3,9 +3,9 @@
 
 #pragma once
 
-#include <array>
 #include <atomic>
 #include <cstdint>
+#include <type_traits>
 
 #include "core_registry.hpp"
 
@@ -29,12 +29,16 @@ public:
     bool restore_persisted_core_state() noexcept;
 
 private:
-    struct PersistedCoreStateStorage {
-        alignas(core::CoreState) std::array<uint8_t, sizeof(core::CoreState) + sizeof(uint32_t) * 2U> bytes{};
+    struct PersistedCoreStateV1 {
+        uint32_t magic{0};
+        uint32_t version{0};
+        core::CoreState state{};
     };
+    static_assert(std::is_trivially_copyable_v<PersistedCoreStateV1>);
+    static_assert(sizeof(PersistedCoreStateV1) == sizeof(core::CoreState) + sizeof(uint32_t) * 2U);
 
     core::CoreRegistry* registry_{nullptr};
-    mutable PersistedCoreStateStorage persisted_core_state_storage_{};
+    PersistedCoreStateV1 persisted_core_state_{};
     std::atomic<bool> restore_core_state_pending_{false};
     std::atomic<bool> persist_core_state_pending_{false};
 };

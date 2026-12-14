@@ -89,6 +89,8 @@ public:
         const char* password,
         bool save_credentials) noexcept override;
     bool post_network_credentials_status(uint32_t request_id) noexcept override;
+    bool post_network_mqtt_enabled(uint32_t request_id, bool enabled) noexcept override;
+    bool mqtt_requested() const noexcept override;
     bool post_mqtt_status(const MqttStatusSnapshot& snapshot) noexcept override;
     OtaSubmitStatus post_ota_start(const OtaStartRequest& request) noexcept override;
     RcpUpdateSubmitStatus post_rcp_update_start(const RcpUpdateRequest& request) noexcept override;
@@ -294,6 +296,7 @@ private:
     RuntimeStatsStorage stats_{};
     PendingMqttStatusUpdate pending_mqtt_status_update_{};
     MqttStatusSnapshot mqtt_status_cache_{};
+    std::atomic<bool> mqtt_requested_{true};
     std::atomic<uint32_t> last_tick_ms_{0};
 #ifdef ESP_PLATFORM
     void* runtime_task_handle_{nullptr};

@@ -54,6 +54,7 @@ int main() {
     // 1. Setup environment
     assert(hal_nvs_init() == HAL_NVS_STATUS_OK);
     assert(hal_nvs_set_str("wifi_ssid", "TestAP") == HAL_NVS_STATUS_OK);
+    assert(hal_nvs_set_str("wifi_password", "") == HAL_NVS_STATUS_OK);
     
     core::CoreRegistry registry;
     service::EffectExecutor effect_executor;

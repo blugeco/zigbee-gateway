@@ -12,6 +12,9 @@
   let devicesLoadInFlight = false;
   let devicesLoadInFlightSince = 0;
   let scanInFlight = false;
+  let mqttChangeInFlight = false;
+  let mqttPreference = false;
+  let mqttAvailable = false;
   let otaSubmitInFlight = false;
   let pendingRemoveRequest = null;
   let statusToastTimer = null;
@@ -34,6 +37,7 @@
     mqttConnected: byId("mqtt-connected"),
     mqttLastError: byId("mqtt-last-error"),
     mqttBrokerEndpoint: byId("mqtt-broker-endpoint"),
+    mqttToggleBtn: byId("mqtt-toggle-btn"),
     networkRefreshBtn: byId("network-refresh-btn"),
     networkScanBtn: byId("network-scan-btn"),
     wifiCredentialsStatus: byId("wifi-credentials-status"),
@@ -607,7 +611,51 @@
     ui.mqttConnected.textContent = mqtt.connected ? "yes" : "no";
     ui.mqttLastError.textContent = String(withDefault(mqtt.last_connect_error, "none"));
     ui.mqttBrokerEndpoint.textContent = String(withDefault(mqtt.broker_endpoint, "")) || "-";
+    mqttAvailable = mqtt.available === true;
+    mqttPreference = mqtt.requested === true;
+    updateMqttButton();
     setDebug("loadNetwork ok");
+    return mqtt;
+  }
+
+  function updateMqttButton() {
+    if (ui.mqttToggleBtn) {
+      ui.mqttToggleBtn.disabled = !mqttAvailable || mqttChangeInFlight;
+      ui.mqttToggleBtn.textContent = !mqttAvailable ? "Home Assistant / MQTT unavailable" :
+        (mqttPreference ? "Disable Home Assistant / MQTT" : "Enable Home Assistant / MQTT");
+    }
+  }
+
+  async function toggleMqtt() {
+    if (!mqttAvailable || mqttChangeInFlight) {
+      return;
+    }
+    const enabled = !mqttPreference;
+    mqttChangeInFlight = true;
+    updateMqttButton();
+    setStatus("Saving MQTT setting…", "warn");
+    try {
+      const accepted = await requestJson("/api/network/mqtt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: enabled }),
+      });
+      const result = await pollNetworkResult(extractRequestId(accepted), 5000, 200);
+      if (!result.ok) {
+        throw new Error(String(withDefault(result.error, "mqtt_preference_save_failed")));
+      }
+      mqttPreference = enabled;
+      const mqtt = await loadNetwork();
+      setStatus(enabled ? "MQTT enabled" : "MQTT disabled", "ok");
+      if (mqtt.enabled !== enabled) {
+        window.setTimeout(function () { loadNetwork().catch(log); }, 1500);
+      }
+    } catch (error) {
+      setStatus("MQTT setting could not be confirmed: " + error.message, "error");
+    } finally {
+      mqttChangeInFlight = false;
+      updateMqttButton();
+    }
   }
 
   async function loadCredentialsStatus() {
@@ -1104,6 +1152,7 @@
   bind(ui.refreshAllBtn, "click", refreshAll);
   bind(ui.networkRefreshBtn, "click", submitNetworkRefresh);
   bind(ui.networkScanBtn, "click", scanNetworks);
+  bind(ui.mqttToggleBtn, "click", toggleMqtt);
   bind(ui.wifiConnectForm, "submit", submitWifiConnect);
   bind(ui.deviceJoinForm, "submit", function (event) {
     event.preventDefault();

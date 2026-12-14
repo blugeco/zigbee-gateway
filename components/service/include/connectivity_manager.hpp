@@ -15,10 +15,17 @@ enum class ConnectivityAutoconnectResult : uint8_t {
     kConnectFailed = 2,
 };
 
+struct WifiCredentials {
+    char ssid[33]{};
+    char password[65]{};
+};
+
 class ConnectivityManager {
 public:
     ConnectivityAutoconnectResult autoconnect_from_saved_credentials(ServiceRuntime& runtime) noexcept;
 
+    static bool save_wifi_credentials(const WifiCredentials& credentials) noexcept;
+    static bool load_wifi_credentials(WifiCredentials& credentials) noexcept;
     bool has_saved_wifi_credentials() noexcept;
     void mark_wifi_credentials_available() noexcept;
 

@@ -155,6 +155,24 @@ config ZGW_RCP_UART_RESET_PULSE_MS
 
 endmenu
 
+menu "Telemetry log"
+
+config ZGW_TELEMETRY_EXPORT_TOKEN
+    string "Telemetry API bearer token (32 to 128 characters)"
+    default ""
+    help
+        Set a unique random token to enable download and acknowledgement.
+        Local sampling continues when this value is empty.
+
+config ZGW_TELEMETRY_NTP_SERVER
+    string "Local NTP server for telemetry timestamps"
+    default ""
+    help
+        Use the Raspberry Pi's address on the private gateway network.
+        Leave empty to record boot-relative timestamps only.
+
+endmenu
+
 config ZGW_MQTT_TRANSPORT_ENABLED
     bool "Enable MQTT transport adapter"
     default n

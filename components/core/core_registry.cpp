@@ -75,12 +75,7 @@ uint32_t CoreRegistry::current_revision() const noexcept {
 
 bool CoreRegistry::publish(const CoreState& state) noexcept {
     const uint32_t current_index = active_index_.load(std::memory_order_acquire);
-    const CoreState& current_state = slots_[current_index].state;
-
-    CoreState next_state = state;
-    if (next_state.revision <= current_state.revision) {
-        next_state.revision = current_state.revision + 1U;
-    }
+    const uint32_t current_revision = slots_[current_index].state.revision;
 
     uint32_t next_index = current_index;
     bool found_slot = false;
@@ -104,7 +99,10 @@ bool CoreRegistry::publish(const CoreState& state) noexcept {
     }
 
     SnapshotSlot& slot = slots_[next_index];
-    slot.state = next_state;
+    slot.state = state;
+    if (slot.state.revision <= current_revision) {
+        slot.state.revision = current_revision + 1U;
+    }
     slot.id = next_snapshot_id_++;
 
     write_index_ = next_index;

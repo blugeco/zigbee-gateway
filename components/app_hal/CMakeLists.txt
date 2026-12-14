@@ -25,6 +25,7 @@ idf_component_register(
         esp_event
         esp_netif
         esp_timer
+        esp_partition
         esp_system
         app_update
         bootloader_support

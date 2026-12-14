@@ -3,10 +3,10 @@
 
 # CODING_GUIDELINES.md
 
-Zigbee Gateway -- ESP32-C6 -- ESP-IDF 5.5.2 -- C++ (Embedded Profile)
+Zigbee Gateway -- ESP32-C6 -- ESP-IDF 5.5.x -- C++ (Embedded Profile)
 
 Hardware baseline for target builds:
-- ESP32-C6 module with flash size >= 8MB.
+- ESP32-C6 gateway module with at least 16 MB of flash.
 - Partition table must include Zigbee persistent storage partitions (`zb_storage`, `zb_fct`).
 
 ------------------------------------------------------------------------

@@ -77,7 +77,7 @@ private:
         std::size_t payload_len) noexcept;
     void run_loop() noexcept;
     bool ensure_task_started() noexcept;
-    bool start_transport() noexcept;
+    bool initialize_transport() noexcept;
     bool subscribe_command_topics() noexcept;
 #endif
 
@@ -101,6 +101,7 @@ private:
     mutable service::RuntimeLock state_lock_{};
 #ifdef ESP_PLATFORM
     void* task_handle_{nullptr};
+    bool transport_configured_{false};
 #endif
 };
 

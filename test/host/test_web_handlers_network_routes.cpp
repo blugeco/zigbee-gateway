@@ -152,7 +152,7 @@ int main() {
     g_register_fail_at = 0;
     assert(web_ui::register_network_routes(reinterpret_cast<void*>(1), &route_ctx));
     const int success_registration_count = g_register_call_count;
-    assert(success_registration_count >= 6);
+    assert(success_registration_count == 7);
 
     for (int fail_at = 1; fail_at <= success_registration_count; ++fail_at) {
         g_register_call_count = 0;

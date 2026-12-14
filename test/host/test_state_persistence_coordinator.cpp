@@ -17,8 +17,14 @@ int main() {
     core::CoreState state{};
     state.device_count = 1U;
     state.revision = 1U;
+    state.network_connected = true;
+    state.last_command_status = 1U;
     state.devices[0].online = true;
     state.devices[0].short_addr = 0x4411;
+    state.devices[0].temperature_centi_c = 2150;
+    state.devices[0].has_temperature = true;
+    state.devices[0].humidity_centi_percent = 4750;
+    state.devices[0].has_humidity = true;
     assert(registry.publish(state));
     persistence.note_persist_state_requested();
     assert(persistence.flush_if_needed() == service::StatePersistenceCoordinator::FlushResult::kFlushed);
@@ -30,6 +36,9 @@ int main() {
     const core::CoreState restored = restored_registry.snapshot_copy();
     assert(restored.device_count == 1U);
     assert(restored.devices[0].short_addr == 0x4411);
+    assert(restored.devices[0].has_temperature && restored.devices[0].temperature_centi_c == 2150);
+    assert(restored.devices[0].has_humidity && restored.devices[0].humidity_centi_percent == 4750);
     assert(!restored.network_connected);
+    assert(restored.last_command_status == 0U);
     return 0;
 }

@@ -8,6 +8,7 @@
 
 namespace service {
 class ServiceRuntimeApi;
+class TelemetryLog;
 }
 
 namespace web_ui {
@@ -15,6 +16,7 @@ namespace web_ui {
 struct WebRouteContext {
     service::ServiceRuntimeApi* runtime{nullptr};
     std::atomic<uint32_t>* next_correlation_id{nullptr};
+    service::TelemetryLog* telemetry_log{nullptr};
 };
 
 bool register_web_routes(void* server_handle, WebRouteContext* context) noexcept;
@@ -24,5 +26,6 @@ bool register_network_routes(void* server_handle, WebRouteContext* context) noex
 bool register_config_routes(void* server_handle, WebRouteContext* context) noexcept;
 bool register_ota_routes(void* server_handle, WebRouteContext* context) noexcept;
 bool register_rcp_routes(void* server_handle, WebRouteContext* context) noexcept;
+bool register_telemetry_routes(void* server_handle, WebRouteContext* context) noexcept;
 
 }  // namespace web_ui

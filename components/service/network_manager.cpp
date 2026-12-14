@@ -136,6 +136,13 @@ bool NetworkManager::handle_request(
             return handle_open_join_window(runtime, request, result);
         case NetworkOperationType::kRemoveDevice:
             return handle_remove_device(runtime, request, result);
+        case NetworkOperationType::kSetMqttEnabled:
+            if (hal_nvs_set_u32(kMqttEnabledKey, request.mqtt_enabled ? 1U : 0U) != HAL_NVS_STATUS_OK) {
+                result->status = NetworkOperationStatus::kHalFailed;
+            } else {
+                runtime.mqtt_requested_.store(request.mqtt_enabled, std::memory_order_release);
+            }
+            return true;
         case NetworkOperationType::kUnknown:
         default:
             result->status = NetworkOperationStatus::kInvalidArgument;
@@ -195,7 +202,7 @@ bool NetworkManager::handle_connect(
     const NetworkRequest& request,
     NetworkResult* result,
     bool* queue_result) noexcept {
-    if (request.ssid[0] == '\0') {
+    if (request.wifi.ssid[0] == '\0') {
         result->status = NetworkOperationStatus::kInvalidArgument;
         return true;
     }
@@ -211,8 +218,7 @@ bool NetworkManager::handle_connect(
     }
 
     if (request.save_credentials) {
-        if (hal_nvs_set_str("wifi_ssid", request.ssid) != HAL_NVS_STATUS_OK ||
-            hal_nvs_set_str("wifi_password", request.password) != HAL_NVS_STATUS_OK) {
+        if (!ConnectivityManager::save_wifi_credentials(request.wifi)) {
             result->status = NetworkOperationStatus::kHalFailed;
             return true;
         }
@@ -226,7 +232,7 @@ bool NetworkManager::handle_connect(
 
     runtime.connectivity_manager_.clear_autoconnect_backoff(runtime);
 
-    if (hal_wifi_connect_sta_async(request.ssid, request.password) != HAL_WIFI_STATUS_OK) {
+    if (hal_wifi_connect_sta_async(request.wifi.ssid, request.wifi.password) != HAL_WIFI_STATUS_OK) {
         result->status = NetworkOperationStatus::kHalFailed;
         return true;
     }
@@ -235,7 +241,7 @@ bool NetworkManager::handle_connect(
     runtime.network_policy_manager_.arm_pending_sta_connect(
         request.request_id,
         result->saved,
-        request.ssid,
+        request.wifi.ssid,
         now_ms + kStaConnectAsyncTimeoutMs);
     *queue_result = false;
     return true;
@@ -243,13 +249,11 @@ bool NetworkManager::handle_connect(
 
 bool NetworkManager::handle_credentials_status(const NetworkRequest& request, NetworkResult* result) noexcept {
     (void)request;
-    char ssid[33]{};
-    char password[65]{};
-    result->saved = hal_nvs_get_str("wifi_ssid", ssid, sizeof(ssid)) == HAL_NVS_STATUS_OK && ssid[0] != '\0';
-    result->has_password =
-        hal_nvs_get_str("wifi_password", password, sizeof(password)) == HAL_NVS_STATUS_OK && password[0] != '\0';
+    WifiCredentials credentials{};
+    result->saved = ConnectivityManager::load_wifi_credentials(credentials);
     if (result->saved) {
-        std::strncpy(result->ssid, ssid, sizeof(result->ssid) - 1U);
+        result->has_password = credentials.password[0] != '\0';
+        std::strncpy(result->ssid, credentials.ssid, sizeof(result->ssid) - 1U);
     }
     return true;
 }

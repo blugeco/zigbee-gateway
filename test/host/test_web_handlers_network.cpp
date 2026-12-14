@@ -167,7 +167,7 @@ int main() {
 
     
     const char* test_ssid = "TestWiFi";
-    g_request_body = "{\"ssid\": \"TestWiFi\", \"password\": \"pass123\"}";
+    g_request_body = "{\"ssid\": \"TestWiFi\", \"password\": \"pass123\", \"save_credentials\": false}";
     assert(g_request_body.size() <= static_cast<size_t>(std::numeric_limits<int>::max()));
     req.content_len = static_cast<int>(g_request_body.size());
     g_last_response.clear();
@@ -246,6 +246,38 @@ int main() {
     assert(err == ESP_OK);
     assert(g_last_status == "400 Bad Request");
     assert(g_last_response.find("\"error\":\"invalid_request_id\"") != std::string::npos);
+
+    assert(web_ui::network_mqtt_post_handler(&req) == ESP_OK);
+    assert(g_last_status == "503 Service Unavailable");
+    service::RuntimeCapabilities capabilities{};
+    capabilities.mqtt_available = true;
+    runtime.set_capabilities(capabilities);
+    assert(runtime.mqtt_requested());
+
+    g_request_body = "{\"enabled\":false}";
+    req.content_len = static_cast<int>(g_request_body.size());
+    assert(web_ui::network_mqtt_post_handler(&req) == ESP_OK);
+    assert(g_last_status == "202 Accepted");
+    const uint32_t mqtt_request_id = extract_request_id(g_last_response);
+    runtime.process_pending();
+    assert(!runtime.mqtt_requested());
+
+    g_query_string = "request_id=" + std::to_string(mqtt_request_id);
+    assert(web_ui::network_result_get_handler(&req) == ESP_OK);
+    assert(g_last_response == "{\"ready\":true,\"ok\":true,\"operation\":\"set_mqtt_enabled\"}");
+    assert(web_ui::network_get_handler(&req) == ESP_OK);
+    assert(g_last_response.find("\"available\":true,\"requested\":false") != std::string::npos);
+
+    service::ServiceRuntime restarted(registry, effect_executor);
+    restarted.set_capabilities(capabilities);
+    assert(restarted.initialize_hal_adapter());
+    assert(!restarted.mqtt_requested());
+    assert(restarted.post_network_mqtt_enabled(700, true));
+    restarted.process_pending();
+    assert(restarted.mqtt_requested());
+    uint32_t saved_mqtt = 0;
+    assert(hal_nvs_get_u32(service::NetworkManager::kMqttEnabledKey, &saved_mqtt) == HAL_NVS_STATUS_OK);
+    assert(saved_mqtt == 1);
 
     printf("All network handler tests passed!\n");
     return 0;

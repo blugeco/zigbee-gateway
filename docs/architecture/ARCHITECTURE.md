@@ -1,12 +1,12 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- Copyright (C) 2026 Alex.K. -->
 
-# ARCHITECTURE.md — Zigbee Gateway (ESP32-C6, ESP-IDF 5.5.2)
+# ARCHITECTURE.md — Zigbee Gateway (ESP32-C6, ESP-IDF 5.5.x)
 
 > <mark>Implementation language: C++ (embedded profile, no exceptions), with C ABI at ESP-IDF/stack boundaries.</mark>  
-> Platform: ESP32-C6, ESP-IDF v5.5.2  
+> Platform: ESP32-C6, ESP-IDF v5.5.x<br>
 > Build: CMake + idf.py (Ninja)
-> <mark>Minimum target HW requirement: ESP32-C6 with at least 8 MB flash.</mark>
+> <mark>Gateway target HW requirement: ESP32-C6 with at least 16 MB flash.</mark>
 
 ---
 
@@ -130,7 +130,7 @@ target_compile_options(${COMPONENT_LIB} PRIVATE
 │  │ Stack    │ │ + AP   │ │ Store │ │ S   │ │      │ │ Update│ │
 │  └──────────┘ └────────┘ └───────┘ └─────┘ └──────┘ └───────┘ │
 ├─────────────────────────────────────────────────────────────────┤
-│                     ESP-IDF 5.5.2 / FreeRTOS                   │
+│                     ESP-IDF 5.5.x / FreeRTOS                   │
 │                     ESP32-C6 Hardware                           │
 └─────────────────────────────────────────────────────────────────┘
 ```

@@ -19,6 +19,7 @@
 #include "sdkconfig.h"
 #endif
 
+#include "hal_nvs.h"
 #include "hal_zigbee.h"
 
 namespace service {
@@ -499,9 +500,9 @@ bool ServiceRuntime::post_network_connect(
     request.request_id = request_id;
     request.operation = NetworkOperationType::kConnect;
     request.save_credentials = save_credentials;
-    std::strncpy(request.ssid, ssid, sizeof(request.ssid) - 1U);
+    std::strncpy(request.wifi.ssid, ssid, sizeof(request.wifi.ssid) - 1U);
     if (password != nullptr) {
-        std::strncpy(request.password, password, sizeof(request.password) - 1U);
+        std::strncpy(request.wifi.password, password, sizeof(request.wifi.password) - 1U);
     }
 
     return network_manager_.enqueue_request(*this, request);
@@ -516,6 +517,21 @@ bool ServiceRuntime::post_network_credentials_status(uint32_t request_id) noexce
     request.request_id = request_id;
     request.operation = NetworkOperationType::kCredentialsStatus;
     return network_manager_.enqueue_request(*this, request);
+}
+
+bool ServiceRuntime::post_network_mqtt_enabled(uint32_t request_id, bool enabled) noexcept {
+    if (!capabilities().mqtt_available) {
+        return false;
+    }
+    NetworkRequest request{};
+    request.request_id = request_id;
+    request.operation = NetworkOperationType::kSetMqttEnabled;
+    request.mqtt_enabled = enabled;
+    return network_manager_.enqueue_request(*this, request);
+}
+
+bool ServiceRuntime::mqtt_requested() const noexcept {
+    return mqtt_requested_.load(std::memory_order_acquire);
 }
 
 bool ServiceRuntime::post_mqtt_status(const MqttStatusSnapshot& snapshot) noexcept {
@@ -1080,7 +1096,12 @@ void ServiceRuntime::notify_read_models_from_core_snapshot() noexcept {
 }
 
 bool ServiceRuntime::build_network_api_snapshot(NetworkApiSnapshot* out) const noexcept {
-    return read_model_coordinator_.build_network_api_snapshot(out);
+    if (!read_model_coordinator_.build_network_api_snapshot(out)) {
+        return false;
+    }
+    out->mqtt_available = capabilities().mqtt_available;
+    out->mqtt_requested = out->mqtt_available && mqtt_requested();
+    return true;
 }
 
 bool ServiceRuntime::build_config_api_snapshot(ConfigApiSnapshot* out) const noexcept {
@@ -1145,6 +1166,13 @@ bool ServiceRuntime::initialize_hal_adapter() noexcept {
         return false;
     }
 
+    uint32_t mqtt_enabled = 1U;
+    if (capabilities().mqtt_available) {
+        const auto status = hal_nvs_get_u32(NetworkManager::kMqttEnabledKey, &mqtt_enabled);
+        // A fresh install keeps the historic enabled default. A storage error must not enable a connection.
+        mqtt_requested_.store(status == HAL_NVS_STATUS_NOT_FOUND || (status == HAL_NVS_STATUS_OK && mqtt_enabled == 1U),
+                              std::memory_order_release);
+    }
     reload_config_bootstrap_state();
     state_persistence_coordinator_.mark_restore_pending();
     return true;
@@ -1475,11 +1503,11 @@ std::size_t ServiceRuntime::process_pending() noexcept {
             continue;
         }
 
-        const core::CoreState prev = *prev_snapshot.state;
+        const uint32_t prev_revision = prev_snapshot.state->revision;
+        const core::CoreReduceResult reduced = core::core_reduce(*prev_snapshot.state, event);
         registry_->release_snapshot(&prev_snapshot);
-        const core::CoreReduceResult reduced = core::core_reduce(prev, event);
 
-        if (reduced.next.revision != prev.revision) {
+        if (reduced.next.revision != prev_revision) {
             if (!registry_->publish(reduced.next)) {
                 (void)stats_.dropped_events.fetch_add(1, std::memory_order_relaxed);
             }

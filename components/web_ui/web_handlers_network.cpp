@@ -38,6 +38,8 @@ const char* operation_to_string(service::NetworkOperationType operation) {
             return "open_join_window";
         case Op::kRemoveDevice:
             return "remove_device";
+        case Op::kSetMqttEnabled:
+            return "set_mqtt_enabled";
         case Op::kUnknown:
         default:
             return "unknown";
@@ -70,6 +72,8 @@ const char* operation_error_token(
             return "join_failed";
         case Op::kRemoveDevice:
             return "remove_failed";
+        case Op::kSetMqttEnabled:
+            return "mqtt_preference_save_failed";
         case Op::kUnknown:
         default:
             return "failed";
@@ -87,6 +91,8 @@ const char* mqtt_connect_error_token(service::NetworkApiSnapshot::MqttConnection
             return "start_failed";
         case Error::kSubscribeFailed:
             return "subscribe_failed";
+        case Error::kStopFailed:
+            return "stop_failed";
         case Error::kNone:
         default:
             return "none";
@@ -294,6 +300,11 @@ esp_err_t send_network_result(httpd_req_t* req, const service::NetworkResult& re
         return httpd_resp_send(req, response, HTTPD_RESP_USE_STRLEN);
     }
 
+    if (result.operation == service::NetworkOperationType::kSetMqttEnabled) {
+        (void)httpd_resp_set_type(req, "application/json");
+        return httpd_resp_send(req, "{\"ready\":true,\"ok\":true,\"operation\":\"set_mqtt_enabled\"}",
+                               HTTPD_RESP_USE_STRLEN);
+    }
     return send_json_error(req, "400 Bad Request", "invalid_operation");
 }
 
@@ -379,13 +390,16 @@ esp_err_t network_get_handler(httpd_req_t* req) {
         response,
         sizeof(response),
         "{\"revision\":%" PRIu32 ",\"connected\":%s,\"refresh_requests\":%" PRIu32 ",\"current_backoff_ms\":%" PRIu32
-        ",\"mqtt\":{\"enabled\":%s,\"connected\":%s,\"last_connect_error\":\"%s\",\"broker_endpoint\":\"%s\"}}",
+        ",\"mqtt\":{\"enabled\":%s,\"connected\":%s,\"available\":%s,\"requested\":%s,"
+        "\"last_connect_error\":\"%s\",\"broker_endpoint\":\"%s\"}}",
         snapshot.revision,
         snapshot.connected ? "true" : "false",
         snapshot.refresh_requests,
         snapshot.current_backoff_ms,
         snapshot.mqtt.enabled ? "true" : "false",
         snapshot.mqtt.connected ? "true" : "false",
+        snapshot.mqtt_available ? "true" : "false",
+        snapshot.mqtt_requested ? "true" : "false",
         mqtt_connect_error_token(snapshot.mqtt.last_connect_error),
         escaped_broker_endpoint);
     if (written <= 0 || written >= static_cast<int>(sizeof(response))) {
@@ -493,6 +507,26 @@ esp_err_t network_connect_post_handler(httpd_req_t* req) {
     return send_async_accept(req, request_id, "connect");
 }
 
+esp_err_t network_mqtt_post_handler(httpd_req_t* req) {
+    if (req == nullptr || req->user_ctx == nullptr) {
+        return ESP_FAIL;
+    }
+    auto* context = static_cast<WebRouteContext*>(req->user_ctx);
+    if (!context->runtime->capabilities().mqtt_available) {
+        return send_json_error(req, "503 Service Unavailable", "mqtt_unavailable");
+    }
+    char body[kMaxRequestBodyBytes]{};
+    bool enabled = false;
+    if (!read_request_body(req, body, sizeof(body)) || !find_json_bool_field(body, "enabled", &enabled)) {
+        return send_json_error(req, "400 Bad Request", "invalid_mqtt_preference");
+    }
+    const uint32_t request_id = context->runtime->next_operation_request_id();
+    if (!context->runtime->post_network_mqtt_enabled(request_id, enabled)) {
+        return send_json_error(req, "503 Service Unavailable", "mqtt_queue_full");
+    }
+    return send_async_accept(req, request_id, "set_mqtt_enabled");
+}
+
 esp_err_t network_result_get_handler(httpd_req_t* req) {
     if (req == nullptr || req->user_ctx == nullptr) {
         return ESP_FAIL;
@@ -582,6 +616,12 @@ bool register_network_routes(void* server_handle, WebRouteContext* context) noex
     connect_post_uri.handler = network_connect_post_handler;
     connect_post_uri.user_ctx = context;
 
+    httpd_uri_t mqtt_post_uri{};
+    mqtt_post_uri.uri = "/api/network/mqtt";
+    mqtt_post_uri.method = HTTP_POST;
+    mqtt_post_uri.handler = network_mqtt_post_handler;
+    mqtt_post_uri.user_ctx = context;
+
     auto handle = static_cast<httpd_handle_t>(server_handle);
     if (httpd_register_uri_handler(handle, &network_get_uri) != ESP_OK) {
         return false;
@@ -607,7 +647,7 @@ bool register_network_routes(void* server_handle, WebRouteContext* context) noex
         return false;
     }
 
-    return true;
+    return httpd_register_uri_handler(handle, &mqtt_post_uri) == ESP_OK;
 }
 
 }  // namespace web_ui

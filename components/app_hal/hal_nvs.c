@@ -229,7 +229,11 @@ hal_nvs_status_t hal_nvs_get_u32(const char* key, uint32_t* value_out) {
 
 #ifdef ESP_PLATFORM
     nvs_handle_t handle = 0;
-    if (nvs_open("zigbee_gateway", NVS_READONLY, &handle) != ESP_OK) {
+    const esp_err_t open_status = nvs_open("zigbee_gateway", NVS_READONLY, &handle);
+    if (open_status == ESP_ERR_NVS_NOT_FOUND) {
+        return HAL_NVS_STATUS_NOT_FOUND;
+    }
+    if (open_status != ESP_OK) {
         return HAL_NVS_STATUS_ERR;
     }
 

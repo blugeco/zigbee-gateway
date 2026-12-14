@@ -8,6 +8,8 @@ extern "C" {
 #endif
 
 int hal_spiffs_mount(void);
+#define HAL_TELEMETRY_MOUNT_PATH "/telemetry"
+int hal_spiffs_mount_telemetry(void);
 
 #ifdef __cplusplus
 }

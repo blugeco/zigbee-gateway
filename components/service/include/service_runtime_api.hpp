@@ -104,6 +104,7 @@ struct NetworkApiSnapshot {
         kInitFailed = 2,
         kStartFailed = 3,
         kSubscribeFailed = 4,
+        kStopFailed = 5,
     };
 
     struct MqttStatusSnapshot {
@@ -119,6 +120,8 @@ struct NetworkApiSnapshot {
     bool connected{false};
     uint32_t refresh_requests{0};
     uint32_t current_backoff_ms{0};
+    bool mqtt_available{false};
+    bool mqtt_requested{false};
     MqttStatusSnapshot mqtt{};
 };
 
@@ -408,6 +411,8 @@ public:
         const char* password,
         bool save_credentials) noexcept = 0;
     virtual bool post_network_credentials_status(uint32_t request_id) noexcept = 0;
+    virtual bool post_network_mqtt_enabled(uint32_t request_id, bool enabled) noexcept = 0;
+    virtual bool mqtt_requested() const noexcept = 0;
     virtual bool post_mqtt_status(const NetworkApiSnapshot::MqttStatusSnapshot& snapshot) noexcept = 0;
     virtual OtaSubmitStatus post_ota_start(const OtaStartRequest& request) noexcept = 0;
     virtual RcpUpdateSubmitStatus post_rcp_update_start(const RcpUpdateRequest& request) noexcept = 0;

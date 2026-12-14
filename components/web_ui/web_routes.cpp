@@ -35,6 +35,12 @@ bool register_web_routes(void* server_handle, WebRouteContext* context) noexcept
         return false;
     }
 
+#ifdef ESP_PLATFORM
+    if (context->telemetry_log != nullptr && !register_telemetry_routes(server_handle, context)) {
+        return false;
+    }
+#endif
+
     return true;
 }
 

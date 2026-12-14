@@ -15,7 +15,7 @@ namespace web_ui {
 
 class WebServer {
 public:
-    explicit WebServer(service::ServiceRuntimeApi& runtime) noexcept;
+    explicit WebServer(service::ServiceRuntimeApi& runtime, service::TelemetryLog* telemetry_log = nullptr) noexcept;
 
     bool start() noexcept;
     void stop() noexcept;
