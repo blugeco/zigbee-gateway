@@ -40,6 +40,8 @@ const char* operation_to_string(service::NetworkOperationType operation) {
             return "remove_device";
         case Op::kSetMqttEnabled:
             return "set_mqtt_enabled";
+        case Op::kSetHotspotPassword:
+            return "set_hotspot_password";
         case Op::kUnknown:
         default:
             return "unknown";
@@ -56,6 +58,9 @@ const char* operation_error_token(
     }
     if (status == Status::kNoCapacity) {
         return "no_capacity";
+    }
+    if (status == Status::kIncorrectPassword) {
+        return "incorrect_hotspot_password";
     }
     if (status != Status::kHalFailed) {
         return "failed";
@@ -74,6 +79,8 @@ const char* operation_error_token(
             return "remove_failed";
         case Op::kSetMqttEnabled:
             return "mqtt_preference_save_failed";
+        case Op::kSetHotspotPassword:
+            return "hotspot_password_save_failed";
         case Op::kUnknown:
         default:
             return "failed";
@@ -300,6 +307,11 @@ esp_err_t send_network_result(httpd_req_t* req, const service::NetworkResult& re
         return httpd_resp_send(req, response, HTTPD_RESP_USE_STRLEN);
     }
 
+    if (result.operation == service::NetworkOperationType::kSetHotspotPassword) {
+        (void)httpd_resp_set_type(req, "application/json");
+        return httpd_resp_send(req, "{\"ready\":true,\"ok\":true,\"operation\":\"set_hotspot_password\"}",
+                               HTTPD_RESP_USE_STRLEN);
+    }
     if (result.operation == service::NetworkOperationType::kSetMqttEnabled) {
         (void)httpd_resp_set_type(req, "application/json");
         return httpd_resp_send(req, "{\"ready\":true,\"ok\":true,\"operation\":\"set_mqtt_enabled\"}",
@@ -389,11 +401,12 @@ esp_err_t network_get_handler(httpd_req_t* req) {
     const int written = std::snprintf(
         response,
         sizeof(response),
-        "{\"revision\":%" PRIu32 ",\"connected\":%s,\"refresh_requests\":%" PRIu32 ",\"current_backoff_ms\":%" PRIu32
+        "{\"revision\":%" PRIu32 ",\"connected\":%s,\"standalone_wifi\":%s,\"refresh_requests\":%" PRIu32 ",\"current_backoff_ms\":%" PRIu32
         ",\"mqtt\":{\"enabled\":%s,\"connected\":%s,\"available\":%s,\"requested\":%s,"
         "\"last_connect_error\":\"%s\",\"broker_endpoint\":\"%s\"}}",
         snapshot.revision,
         snapshot.connected ? "true" : "false",
+        snapshot.standalone_wifi ? "true" : "false",
         snapshot.refresh_requests,
         snapshot.current_backoff_ms,
         snapshot.mqtt.enabled ? "true" : "false",
@@ -505,6 +518,38 @@ esp_err_t network_connect_post_handler(httpd_req_t* req) {
         return send_json_error(req, "503 Service Unavailable", "connect_queue_full");
     }
     return send_async_accept(req, request_id, "connect");
+}
+
+esp_err_t network_hotspot_password_post_handler(httpd_req_t* req) {
+    if (req == nullptr || req->user_ctx == nullptr) {
+        return ESP_FAIL;
+    }
+    auto* context = static_cast<WebRouteContext*>(req->user_ctx);
+    if (!context->runtime->capabilities().standalone_wifi) {
+        return send_json_error(req, "503 Service Unavailable", "standalone_wifi_unavailable");
+    }
+    // A browser cross-origin request for this content type requires preflight.
+    char content_type[32]{};
+    if (httpd_req_get_hdr_value_str(req, "Content-Type", content_type, sizeof(content_type)) != ESP_OK ||
+        std::strcmp(content_type, "application/octet-stream") != 0) {
+        return send_json_error(req, "415 Unsupported Media Type", "invalid_password_content_type");
+    }
+    char body[kMaxRequestBodyBytes]{};
+    if (!read_request_body(req, body, sizeof(body)) ||
+        std::memchr(body, '\0', static_cast<std::size_t>(req->content_len)) != nullptr) {
+        return send_json_error(req, "400 Bad Request", "invalid_hotspot_password");
+    }
+    char* separator = std::strchr(body, '\n');
+    if (separator == nullptr || separator - body < 8 || separator - body > 63 ||
+        std::strlen(separator + 1) < 8 || std::strlen(separator + 1) > 63) {
+        return send_json_error(req, "400 Bad Request", "invalid_hotspot_password");
+    }
+    *separator = '\0';
+    const uint32_t request_id = context->runtime->next_operation_request_id();
+    if (!context->runtime->post_hotspot_password_change(request_id, body, separator + 1)) {
+        return send_json_error(req, "503 Service Unavailable", "hotspot_password_queue_full");
+    }
+    return send_async_accept(req, request_id, "set_hotspot_password");
 }
 
 esp_err_t network_mqtt_post_handler(httpd_req_t* req) {
@@ -622,6 +667,12 @@ bool register_network_routes(void* server_handle, WebRouteContext* context) noex
     mqtt_post_uri.handler = network_mqtt_post_handler;
     mqtt_post_uri.user_ctx = context;
 
+    httpd_uri_t hotspot_password_post_uri{};
+    hotspot_password_post_uri.uri = "/api/network/hotspot/password";
+    hotspot_password_post_uri.method = HTTP_POST;
+    hotspot_password_post_uri.handler = network_hotspot_password_post_handler;
+    hotspot_password_post_uri.user_ctx = context;
+
     auto handle = static_cast<httpd_handle_t>(server_handle);
     if (httpd_register_uri_handler(handle, &network_get_uri) != ESP_OK) {
         return false;
@@ -647,7 +698,8 @@ bool register_network_routes(void* server_handle, WebRouteContext* context) noex
         return false;
     }
 
-    return httpd_register_uri_handler(handle, &mqtt_post_uri) == ESP_OK;
+    return httpd_register_uri_handler(handle, &mqtt_post_uri) == ESP_OK &&
+           httpd_register_uri_handler(handle, &hotspot_password_post_uri) == ESP_OK;
 }
 
 }  // namespace web_ui

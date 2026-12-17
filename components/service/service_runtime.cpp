@@ -400,6 +400,9 @@ CommandSubmitStatus ServiceRuntime::post_device_power_request(const DevicePowerC
 CommandSubmitStatus ServiceRuntime::post_network_refresh_request(
     uint32_t correlation_id,
     uint32_t issued_at_ms) noexcept {
+    if (capabilities().standalone_wifi) {
+        return CommandSubmitStatus::kInvalidArgument;
+    }
     core::CoreCommand command{};
     command.type = core::CoreCommandType::kRefreshNetwork;
     command.correlation_id = correlation_id;
@@ -473,7 +476,7 @@ bool ServiceRuntime::post_reporting_profile_write(const ConfigManager::Reporting
 }
 
 bool ServiceRuntime::post_network_scan(uint32_t request_id) noexcept {
-    if (request_id == 0) {
+    if (request_id == 0 || capabilities().standalone_wifi) {
         return false;
     }
 
@@ -492,7 +495,7 @@ bool ServiceRuntime::post_network_connect(
     const char* ssid,
     const char* password,
     bool save_credentials) noexcept {
-    if (request_id == 0 || ssid == nullptr || ssid[0] == '\0') {
+    if (request_id == 0 || ssid == nullptr || ssid[0] == '\0' || capabilities().standalone_wifi) {
         return false;
     }
 
@@ -527,6 +530,21 @@ bool ServiceRuntime::post_network_mqtt_enabled(uint32_t request_id, bool enabled
     request.request_id = request_id;
     request.operation = NetworkOperationType::kSetMqttEnabled;
     request.mqtt_enabled = enabled;
+    return network_manager_.enqueue_request(*this, request);
+}
+
+bool ServiceRuntime::post_hotspot_password_change(
+    uint32_t request_id, const char* current, const char* replacement) noexcept {
+    if (!capabilities().standalone_wifi || current == nullptr || replacement == nullptr ||
+        strnlen(current, kHotspotPasswordCapacity) >= kHotspotPasswordCapacity ||
+        strnlen(replacement, kHotspotPasswordCapacity) >= kHotspotPasswordCapacity) {
+        return false;
+    }
+    NetworkRequest request{};
+    request.request_id = request_id;
+    request.operation = NetworkOperationType::kSetHotspotPassword;
+    std::strcpy(request.hotspot_password, current);
+    std::strcpy(request.new_hotspot_password, replacement);
     return network_manager_.enqueue_request(*this, request);
 }
 
@@ -1099,7 +1117,9 @@ bool ServiceRuntime::build_network_api_snapshot(NetworkApiSnapshot* out) const n
     if (!read_model_coordinator_.build_network_api_snapshot(out)) {
         return false;
     }
-    out->mqtt_available = capabilities().mqtt_available;
+    const auto caps = capabilities();
+    out->standalone_wifi = caps.standalone_wifi;
+    out->mqtt_available = caps.mqtt_available;
     out->mqtt_requested = out->mqtt_available && mqtt_requested();
     return true;
 }
@@ -1191,6 +1211,9 @@ bool ServiceRuntime::start_provisioning_ap(const char* ssid, const char* passwor
 }
 
 ServiceRuntime::BootAutoconnectResult ServiceRuntime::autoconnect_from_saved_credentials() noexcept {
+    if (capabilities().standalone_wifi) {
+        return BootAutoconnectResult::kCredentialsMissing;
+    }
     const BootAutoconnectResult result = connectivity_manager_.autoconnect_from_saved_credentials(*this);
     notify_read_models_from_runtime_stats();
     return result;

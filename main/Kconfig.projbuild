@@ -3,6 +3,14 @@
 
 menu "Zigbee Gateway"
 
+config ZGW_STANDALONE_WIFI
+    bool "Standalone Wi-Fi hotspot"
+    default y
+    help
+        Start the bluenote hotspot at boot and switch it off after ten idle
+        minutes. Hold the BOOT button (active-low GPIO9) to reopen it.
+        Disable this option for home Wi-Fi client mode.
+
 config ZGW_ENABLE_DEBUG_LOGS
     bool "Enable debug logs"
     default y

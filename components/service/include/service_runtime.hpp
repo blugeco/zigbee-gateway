@@ -90,6 +90,7 @@ public:
         bool save_credentials) noexcept override;
     bool post_network_credentials_status(uint32_t request_id) noexcept override;
     bool post_network_mqtt_enabled(uint32_t request_id, bool enabled) noexcept override;
+    bool post_hotspot_password_change(uint32_t request_id, const char* current, const char* replacement) noexcept override;
     bool mqtt_requested() const noexcept override;
     bool post_mqtt_status(const MqttStatusSnapshot& snapshot) noexcept override;
     OtaSubmitStatus post_ota_start(const OtaStartRequest& request) noexcept override;

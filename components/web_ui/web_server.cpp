@@ -39,7 +39,7 @@ bool WebServer::start() noexcept {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.uri_match_fn = httpd_uri_match_wildcard;
     // The telemetry API adds a download route and a separate acknowledgement route.
-    config.max_uri_handlers = route_context_.telemetry_log == nullptr ? 25 : 27;
+    config.max_uri_handlers = route_context_.telemetry_log == nullptr ? 26 : 28;
 #ifdef ESP_PLATFORM
     // Keep the HTTPD socket ceiling modest so MQTT and other system paths still
     // retain headroom in the tiny ESP32-C6 socket budget.

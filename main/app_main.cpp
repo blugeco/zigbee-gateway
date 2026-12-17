@@ -5,6 +5,7 @@
 #include <ctime>
 #include <inttypes.h>
 #include "effect_executor.hpp"
+#include "driver/gpio.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_sntp.h"
@@ -14,6 +15,7 @@
 #include "hal_matter.h"
 #include "hal_mdns.h"
 #include "hal_spiffs.h"
+#include "hal_wifi.h"
 #include "log_tags.h"
 #include "matter_bridge.hpp"
 #include "mqtt_bridge.hpp"
@@ -27,7 +29,14 @@ namespace {
 
 constexpr const char* kTag = LOG_TAG_APP_MAIN;
 constexpr const char* kGatewayHostName = "zigbee-gateway";
-constexpr const char* kProvisioningApPassword = "12345678";
+#ifdef CONFIG_ZGW_STANDALONE_WIFI
+constexpr bool kStandaloneWifi = true;
+#else
+constexpr bool kStandaloneWifi = false;
+#endif
+constexpr gpio_num_t kBootButton = GPIO_NUM_9;
+constexpr int64_t kHotspotIdleUs = 10LL * 60 * 1000000;
+constexpr int64_t kBootHoldUs = 2LL * 1000000;
 constexpr TickType_t kDeferredZigbeeStartDelayTicks = pdMS_TO_TICKS(15000);
 constexpr const char* kDeferredZigbeeTaskName = "zigbee_start";
 constexpr uint32_t kDeferredZigbeeTaskStackSize = 4096U;
@@ -42,6 +51,61 @@ service::TelemetryLog g_telemetry_log(HAL_TELEMETRY_MOUNT_PATH "/active", HAL_TE
 web_ui::WebServer g_web_server(g_runtime, &g_telemetry_log);
 mqtt_bridge::MqttBridge g_mqtt;
 matter_bridge::MatterBridge g_matter;
+
+bool start_gateway_hotspot() {
+    char password[service::kHotspotPasswordCapacity]{};
+    if (!service::ConnectivityManager::load_hotspot_password(password) ||
+        !g_runtime.start_provisioning_ap(service::kGatewayHotspotSsid, password)) {
+        ESP_LOGE(kTag, "Wi-Fi AP start failed");
+        return false;
+    }
+    ESP_LOGI(kTag, "Wi-Fi AP started (SSID=%s)", service::kGatewayHotspotSsid);
+    return true;
+}
+
+void manage_gateway_hotspot(bool active, int64_t idle_since) {
+    gpio_config_t button{};
+    button.pin_bit_mask = 1ULL << kBootButton;
+    button.mode = GPIO_MODE_INPUT;
+    button.pull_up_en = GPIO_PULLUP_ENABLE;
+    if (gpio_config(&button) != ESP_OK) {
+        ESP_LOGE(kTag, "Unable to configure the BOOT button for Wi-Fi");
+        return;
+    }
+
+    int64_t pressed_since = -1;
+    bool button_armed = false;
+    for (;;) {
+        const int64_t now = esp_timer_get_time();
+        if (gpio_get_level(kBootButton) != 0) {
+            button_armed = true;
+            pressed_since = -1;
+        } else if (button_armed && pressed_since < 0) {
+            pressed_since = now;
+        }
+
+        if (active) {
+            size_t clients = 0;
+            if (hal_wifi_get_ap_client_count(&clients) != HAL_WIFI_STATUS_OK || clients > 0) {
+                idle_since = -1;
+            } else if (idle_since < 0) {
+                idle_since = now;
+            } else if (now - idle_since >= kHotspotIdleUs &&
+                       hal_wifi_set_mode(HAL_WIFI_MODE_NULL) == HAL_WIFI_STATUS_OK) {
+                active = false;
+                button_armed = false;
+                pressed_since = -1;
+                ESP_LOGI(kTag, "Wi-Fi AP stopped after ten minutes with no clients");
+            }
+        } else if (pressed_since >= 0 && now - pressed_since >= kBootHoldUs) {
+            button_armed = false;
+            pressed_since = -1;
+            active = start_gateway_hotspot();
+            idle_since = esp_timer_get_time();
+        }
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+}
 
 void telemetry_task(void*) {
     if (hal_spiffs_mount_telemetry() != 0) {
@@ -95,11 +159,12 @@ extern "C" void app_main(void) {
     // starts. Adapters/UI must consult g_runtime.capabilities() rather than
     // reading Kconfig or probing HAL weak symbols themselves.
     service::RuntimeCapabilities caps{};
+    caps.standalone_wifi = kStandaloneWifi;
 #if CONFIG_ZGW_ZIGBEE_ENABLED
     caps.zigbee_available = true;
 #endif
 #if CONFIG_ZGW_MQTT_TRANSPORT_ENABLED
-    caps.mqtt_available = true;
+    caps.mqtt_available = !kStandaloneWifi;
 #endif
     caps.matter_target_available = hal_matter_available();
 #if CONFIG_ZGW_OTA_ENABLED
@@ -117,20 +182,22 @@ extern "C" void app_main(void) {
         }
     }
 
-    const service::ServiceRuntime::BootAutoconnectResult autoconnect_result =
+    const auto autoconnect_result =
         g_runtime.autoconnect_from_saved_credentials();
 
-    const bool should_start_provisioning_ap =
+    const bool should_start_provisioning_ap = kStandaloneWifi ||
         autoconnect_result == service::ServiceRuntime::BootAutoconnectResult::kCredentialsMissing ||
         autoconnect_result == service::ServiceRuntime::BootAutoconnectResult::kConnectFailed;
+    bool hotspot_started = false;
+    int64_t hotspot_started_at = 0;
     if (should_start_provisioning_ap) {
-        if (!g_runtime.start_provisioning_ap(kGatewayHostName, kProvisioningApPassword)) {
-            ESP_LOGE(kTag, "Wi-Fi AP start failed");
+        hotspot_started = start_gateway_hotspot();
+        hotspot_started_at = esp_timer_get_time();
+        if (!hotspot_started && !kStandaloneWifi) {
             while (true) {
                 vTaskDelay(pdMS_TO_TICKS(1000));
             }
         }
-        ESP_LOGI(kTag, "Wi-Fi AP started (SSID/host=%s)", kGatewayHostName);
     } else {
         ESP_LOGI(kTag, "Wi-Fi AP skipped: saved credentials available and autoconnect started");
     }
@@ -145,7 +212,7 @@ extern "C" void app_main(void) {
 
     switch (autoconnect_result) {
         case service::ServiceRuntime::BootAutoconnectResult::kCredentialsMissing:
-            ESP_LOGI(kTag, "Saved Wi-Fi credentials not found, AP-only mode");
+            ESP_LOGI(kTag, "%s", kStandaloneWifi ? "Standalone Wi-Fi mode" : "No saved Wi-Fi credentials, AP-only mode");
             break;
         case service::ServiceRuntime::BootAutoconnectResult::kConnectStarted:
             ESP_LOGI(kTag, "Auto-connect started from saved credentials");
@@ -192,7 +259,7 @@ extern "C" void app_main(void) {
     }
 
     if (!caps.mqtt_available) {
-        ESP_LOGI(kTag, "MQTT bridge not started: capability unavailable (CONFIG_ZGW_MQTT_TRANSPORT_ENABLED=n)");
+        ESP_LOGI(kTag, "MQTT bridge unavailable in this Wi-Fi mode or build");
     } else {
         g_mqtt.attach_runtime(&g_runtime);
         if (!g_mqtt.start()) {
@@ -256,4 +323,7 @@ extern "C" void app_main(void) {
             break;
     }
 #endif
+    if (kStandaloneWifi) {
+        manage_gateway_hotspot(hotspot_started, hotspot_started_at);
+    }
 }

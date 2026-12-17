@@ -33,6 +33,21 @@ constexpr uint32_t kServiceZigbeePrimaryChannelMask = (1UL << 13);
 constexpr uint8_t kServiceZigbeeMaxChildren = 16U;
 constexpr uint8_t kAutoconnectRetryLimit = 5U;
 constexpr char kWifiCredentialsKey[] = "wifi_creds_v1";
+constexpr char kHotspotPasswordKey[] = "ap_password_v1";
+constexpr char kDefaultHotspotPassword[] = "bluenote";
+
+bool valid_hotspot_password(const char* password) noexcept {
+    const std::size_t size = strnlen(password, kHotspotPasswordCapacity);
+    if (size < 8 || size >= kHotspotPasswordCapacity) {
+        return false;
+    }
+    for (std::size_t i = 0; i < size; ++i) {
+        if (password[i] < ' ' || password[i] > '~') {
+            return false;
+        }
+    }
+    return true;
+}
 
 bool is_deadline_reached(uint32_t now_ms, uint32_t deadline_ms) noexcept {
     return static_cast<int32_t>(now_ms - deadline_ms) >= 0;
@@ -88,6 +103,30 @@ bool ConnectivityManager::start_provisioning_ap(const char* ssid, const char* pa
 
 bool ConnectivityManager::save_wifi_credentials(const WifiCredentials& credentials) noexcept {
     return hal_nvs_set_blob(kWifiCredentialsKey, &credentials, sizeof(credentials)) == HAL_NVS_STATUS_OK;
+}
+
+bool ConnectivityManager::load_hotspot_password(char (&password)[kHotspotPasswordCapacity]) noexcept {
+    const auto status = hal_nvs_get_str(kHotspotPasswordKey, password, sizeof(password));
+    if (status == HAL_NVS_STATUS_NOT_FOUND) {
+        std::memcpy(password, kDefaultHotspotPassword, sizeof(kDefaultHotspotPassword));
+        return true;
+    }
+    return status == HAL_NVS_STATUS_OK && valid_hotspot_password(password);
+}
+
+HotspotPasswordResult ConnectivityManager::change_hotspot_password(const char* current, const char* replacement) noexcept {
+    if (!valid_hotspot_password(current) || !valid_hotspot_password(replacement)) {
+        return HotspotPasswordResult::kInvalid;
+    }
+    char saved[kHotspotPasswordCapacity]{};
+    if (!load_hotspot_password(saved)) {
+        return HotspotPasswordResult::kStorageError;
+    }
+    if (std::strcmp(current, saved) != 0) {
+        return HotspotPasswordResult::kIncorrect;
+    }
+    return hal_nvs_set_str(kHotspotPasswordKey, replacement) == HAL_NVS_STATUS_OK
+        ? HotspotPasswordResult::kSaved : HotspotPasswordResult::kStorageError;
 }
 
 bool ConnectivityManager::load_wifi_credentials(WifiCredentials& credentials) noexcept {
@@ -193,7 +232,7 @@ bool ConnectivityManager::ensure_zigbee_started(ServiceRuntime& runtime) noexcep
         return true;
     }
 
-    if (!zigbee_start_allowed_) {
+    if (!zigbee_start_allowed_ && !runtime.capabilities().standalone_wifi) {
         return false;
     }
 

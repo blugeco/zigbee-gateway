@@ -31,6 +31,15 @@ std::vector<std::string> g_chunks;
 std::string g_query_string;
 std::string g_request_body;
 std::string g_last_status;
+std::string g_content_type;
+
+extern "C" esp_err_t httpd_req_get_hdr_value_str(httpd_req_t*, const char* name, char* out, size_t size) {
+    if (std::strcmp(name, "Content-Type") != 0 || g_content_type.empty() || g_content_type.size() >= size) {
+        return ESP_FAIL;
+    }
+    std::memcpy(out, g_content_type.c_str(), g_content_type.size() + 1);
+    return ESP_OK;
+}
 
 extern "C" esp_err_t httpd_resp_set_type(httpd_req_t *r, const char *type) {
     (void)r; (void)type;
@@ -278,6 +287,35 @@ int main() {
     uint32_t saved_mqtt = 0;
     assert(hal_nvs_get_u32(service::NetworkManager::kMqttEnabledKey, &saved_mqtt) == HAL_NVS_STATUS_OK);
     assert(saved_mqtt == 1);
+
+    capabilities.standalone_wifi = true;
+    restarted.set_capabilities(capabilities);
+    assert(restarted.initialize_hal_adapter());
+    assert(restarted.ensure_zigbee_started());
+    assert(!restarted.post_network_scan(701));
+    assert(!restarted.post_network_connect(702, "TestWiFi", "secret123", true));
+    assert(restarted.autoconnect_from_saved_credentials() == service::ConnectivityAutoconnectResult::kCredentialsMissing);
+    route_ctx.runtime = &restarted;
+    assert(web_ui::network_hotspot_password_post_handler(&req) == ESP_OK);
+    assert(g_last_status == "415 Unsupported Media Type");
+    g_content_type = "application/octet-stream";
+
+    const auto change_password = [&](const char* body) {
+        g_request_body = body;
+        req.content_len = static_cast<int>(g_request_body.size());
+        assert(web_ui::network_hotspot_password_post_handler(&req) == ESP_OK);
+        assert(g_last_status == "202 Accepted");
+        g_query_string = "request_id=" + std::to_string(extract_request_id(g_last_response));
+        restarted.process_pending();
+        assert(web_ui::network_result_get_handler(&req) == ESP_OK);
+    };
+    change_password("incorrect\nmy-new-password");
+    assert(g_last_response.find("incorrect_hotspot_password") != std::string::npos);
+    change_password("bluenote\nmy-new-password");
+    assert(g_last_response.find("\"ok\":true") != std::string::npos);
+    char hotspot_password[service::kHotspotPasswordCapacity]{};
+    assert(service::ConnectivityManager::load_hotspot_password(hotspot_password));
+    assert(std::strcmp(hotspot_password, "my-new-password") == 0);
 
     printf("All network handler tests passed!\n");
     return 0;

@@ -143,6 +143,21 @@ bool NetworkManager::handle_request(
                 runtime.mqtt_requested_.store(request.mqtt_enabled, std::memory_order_release);
             }
             return true;
+        case NetworkOperationType::kSetHotspotPassword:
+            switch (ConnectivityManager::change_hotspot_password(request.hotspot_password, request.new_hotspot_password)) {
+                case HotspotPasswordResult::kSaved:
+                    break;
+                case HotspotPasswordResult::kInvalid:
+                    result->status = NetworkOperationStatus::kInvalidArgument;
+                    break;
+                case HotspotPasswordResult::kIncorrect:
+                    result->status = NetworkOperationStatus::kIncorrectPassword;
+                    break;
+                case HotspotPasswordResult::kStorageError:
+                    result->status = NetworkOperationStatus::kHalFailed;
+                    break;
+            }
+            return true;
         case NetworkOperationType::kUnknown:
         default:
             result->status = NetworkOperationStatus::kInvalidArgument;

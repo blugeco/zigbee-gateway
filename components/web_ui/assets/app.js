@@ -605,7 +605,11 @@
     setDebug("loadNetwork start");
     const data = await requestJson("/api/network", { method: "GET", timeoutMs: pollHttpTimeoutMs });
     const mqtt = data && data.mqtt ? data.mqtt : {};
-    ui.networkConnected.textContent = data.connected ? "yes" : "no";
+    const standalone = data.standalone_wifi === true;
+    ui.networkConnected.textContent = standalone ? "bluenote hotspot" : (data.connected ? "yes" : "no");
+    ui.networkRefreshBtn.disabled = standalone;
+    ui.networkScanBtn.disabled = standalone;
+    ui.wifiConnectForm.hidden = standalone;
     ui.networkRevision.textContent = String(withDefault(data.revision, "-"));
     ui.mqttEnabled.textContent = mqtt.enabled ? "yes" : "no";
     ui.mqttConnected.textContent = mqtt.connected ? "yes" : "no";

@@ -29,10 +29,33 @@ For the build/flash steps see the README section **"Deploy To The Device (ESP-ID
 
 ---
 
-## 1. Put the gateway on your network (first boot only)
+## Standalone hotspot
 
-1. The gateway starts an access point named **`zigbee-gateway`** (password
-   `12345678`) when no Wi-Fi credentials are saved.
+The default build starts the **`bluenote`** hotspot at power-on, with the initial password **`bluenote`**. Join it and open `http://192.168.4.1`. The hotspot shuts down after ten minutes with no connected devices. Hold **BOOT** for two seconds while the board is running to start it again. Zigbee and telemetry logging continue while Wi-Fi is off.
+
+### Change the hotspot password
+
+`POST /api/network/hotspot/password` accepts the current password, a single newline, and the replacement password. Each password must contain 8–63 printable ASCII characters. The gateway saves the new password in NVS and uses it the next time the hotspot starts, including after a reboot. The current session stays connected so you can check that the save succeeded.
+
+```bash
+gateway=http://192.168.4.1
+read -r -s -p 'Current hotspot password: ' current_password
+printf '\n'
+read -r -s -p 'New hotspot password: ' new_password
+printf '\n'
+printf '%s\n%s' "$current_password" "$new_password" | curl --fail-with-body \
+  --header 'Content-Type: application/octet-stream' --data-binary @- \
+  "$gateway/api/network/hotspot/password"
+unset current_password new_password
+```
+
+Use the returned `request_id` to query `GET /api/network/result?request_id=<id>`. Wait for `"ready":true` and `"ok":true` before restarting the hotspot and reconnecting with the new password.
+
+## 1. Connect to home Wi-Fi in client mode
+
+To use this mode, disable **Zigbee Gateway → Standalone Wi-Fi hotspot** in `idf.py menuconfig` and reflash.
+
+1. The gateway starts an access point named **`bluenote`** when no home Wi-Fi credentials are saved. The initial hotspot password is **`bluenote`**.
 2. Connect your phone/laptop to that AP.
 3. Open `http://zigbee-gateway.local` (mDNS). If that name does not resolve, use the
    AP gateway IP shown in the serial log.

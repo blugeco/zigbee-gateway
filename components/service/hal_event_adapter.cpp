@@ -338,7 +338,9 @@ bool init_hal_event_adapter(ServiceRuntime& runtime) noexcept {
         return false;
     }
 
-    if (runtime_ptr->has_saved_wifi_credentials()) {
+    if (runtime_ptr->capabilities().standalone_wifi) {
+        HAL_ADAPTER_LOGI("Standalone mode allows Zigbee startup without home Wi-Fi");
+    } else if (runtime_ptr->has_saved_wifi_credentials()) {
         runtime_ptr->mark_wifi_credentials_available();
         HAL_ADAPTER_LOGI("Saved Wi-Fi credentials found, Zigbee startup deferred until service/network path");
     } else {

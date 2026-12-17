@@ -60,6 +60,7 @@ struct RuntimeCapabilities {
     bool matter_target_available{false};
     bool ota_available{false};
     bool rcp_update_available{false};
+    bool standalone_wifi{false};
 };
 
 struct RuntimeStats {
@@ -122,6 +123,7 @@ struct NetworkApiSnapshot {
     uint32_t current_backoff_ms{0};
     bool mqtt_available{false};
     bool mqtt_requested{false};
+    bool standalone_wifi{false};
     MqttStatusSnapshot mqtt{};
 };
 
@@ -412,6 +414,7 @@ public:
         bool save_credentials) noexcept = 0;
     virtual bool post_network_credentials_status(uint32_t request_id) noexcept = 0;
     virtual bool post_network_mqtt_enabled(uint32_t request_id, bool enabled) noexcept = 0;
+    virtual bool post_hotspot_password_change(uint32_t request_id, const char* current, const char* replacement) noexcept = 0;
     virtual bool mqtt_requested() const noexcept = 0;
     virtual bool post_mqtt_status(const NetworkApiSnapshot::MqttStatusSnapshot& snapshot) noexcept = 0;
     virtual OtaSubmitStatus post_ota_start(const OtaStartRequest& request) noexcept = 0;

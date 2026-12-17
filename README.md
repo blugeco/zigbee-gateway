@@ -13,8 +13,9 @@ For a first installation, follow the [ESP32-C6 two-sensor setup guide](docs/setu
 - Use an ESP32-C6 with **16 MB of flash**. The existing Wi-Fi, Zigbee, and OTA partitions keep their offsets. The upper **8 MiB** is dedicated to telemetry. To migrate an existing board, set **Flash size** to **16 MB** and flash over USB to update the partition table. A full erase is unnecessary. [Partition table](partitions.csv)
 - The gateway samples the latest temperature and humidity for each identified sensor **every five minutes** and logs the values locally, including during a Wi-Fi outage. The log accepts up to **6 MiB** across active and exported data. Two sensors at 64 bytes per sample would fill that in about **170 days**. At capacity, new samples are skipped until the collector frees space.
 - The collector downloads a CSV batch from `GET /api/telemetry/export`, saves it durably, and sends `POST /api/telemetry/ack` with the returned `X-Telemetry-Batch` ID. An interrupted download keeps the batch available for retry, and new samples continue in the active log. Set a unique token under **Zigbee Gateway → Telemetry log** in `idf.py menuconfig` to enable both endpoints. An optional local NTP server supplies calendar timestamps. Boot ID and uptime are always present. [Setup diagram and API examples](docs/setup/Two_Sensor_Setup.md#local-telemetry-and-raspberry-pi-collection)
-- The planned Raspberry Pi collector uses a private 2.4 GHz Wi-Fi access point for the ESP32 and a separate interface for the home network. Block forwarding between the interfaces and serve any dashboard from the Pi. The ESP32's existing management UI uses plain HTTP, so keep it and the telemetry API on the private segment. The Pi collector and firewall are deployment work. [Production hardening plan](docs/implementation/PRODUCTION_HARDENING_PLAN.md)
-- If you collect readings locally without a broker, click **Disable Home Assistant / MQTT** in the **Network** card. The gateway stops its MQTT client and saves the preference across reboots. **Enable Home Assistant / MQTT** reconnects to the configured broker. [Gateway controls](docs/setup/Using_The_Gateway.md#1-put-the-gateway-on-your-network-first-boot-only)
+- The gateway starts its own **`bluenote`** hotspot at power-on. Its initial password is **`bluenote`**. Wi-Fi turns off after ten minutes with zero connected devices. Hold **BOOT** for two seconds to reopen it. Zigbee and telemetry logging continue with Wi-Fi off. [Hotspot and password setup](docs/setup/Using_The_Gateway.md#standalone-hotspot)
+- The planned Raspberry Pi collector joins `bluenote` over a dedicated Wi-Fi interface. It can serve any dashboard from its home-network interface. Block forwarding between those interfaces because the gateway serves its controls and export API over HTTP. [Production hardening plan](docs/implementation/PRODUCTION_HARDENING_PLAN.md)
+- In home Wi-Fi client mode, **Disable Home Assistant / MQTT** in the **Network** card stops the MQTT client and saves the preference across reboots. **Enable Home Assistant / MQTT** reconnects to the configured broker. [Gateway controls](docs/setup/Using_The_Gateway.md#1-connect-to-home-wi-fi-in-client-mode)
 
 ## Author
 
@@ -463,16 +464,14 @@ If the port is missing or permission is denied, see [Typical Issues](#typical-is
 idf.py -p /dev/ttyACM0 monitor
 ```
 
-Exit the monitor with `Ctrl+]`. On a build with no saved Wi-Fi credentials the
-gateway starts its provisioning access point `zigbee-gateway` (password `12345678`)
-and logs `mDNS started: http://zigbee-gateway.local`.
+Exit the monitor with `Ctrl+]`. The default build starts the `bluenote` hotspot
+with the initial password `bluenote` and logs `mDNS started: http://zigbee-gateway.local`.
 
 ### 6. Provision Wi-Fi and reach the UI
 
-1. Connect your phone/laptop to the AP `zigbee-gateway`.
-2. Open `http://zigbee-gateway.local` (or the AP's gateway IP shown in the boot log).
-3. In the Wi-Fi panel, pick your network and submit the password. The gateway saves the
-   credentials and connects; the same call is available over the API:
+Join `bluenote` and open `http://192.168.4.1`. To use home Wi-Fi client mode, disable
+**Zigbee Gateway → Standalone Wi-Fi hotspot** in `idf.py menuconfig` and reflash.
+In client mode, select your network in the Wi-Fi panel or use the API.
 
 ```bash
 curl -X POST http://zigbee-gateway.local/api/network/connect \

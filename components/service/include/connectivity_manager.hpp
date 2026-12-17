@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 namespace service {
@@ -20,12 +21,19 @@ struct WifiCredentials {
     char password[65]{};
 };
 
+inline constexpr char kGatewayHotspotSsid[] = "bluenote";
+inline constexpr std::size_t kHotspotPasswordCapacity = 64;
+
+enum class HotspotPasswordResult { kSaved, kInvalid, kIncorrect, kStorageError };
+
 class ConnectivityManager {
 public:
     ConnectivityAutoconnectResult autoconnect_from_saved_credentials(ServiceRuntime& runtime) noexcept;
 
     static bool save_wifi_credentials(const WifiCredentials& credentials) noexcept;
     static bool load_wifi_credentials(WifiCredentials& credentials) noexcept;
+    static bool load_hotspot_password(char (&password)[kHotspotPasswordCapacity]) noexcept;
+    static HotspotPasswordResult change_hotspot_password(const char* current, const char* replacement) noexcept;
     bool has_saved_wifi_credentials() noexcept;
     void mark_wifi_credentials_available() noexcept;
 

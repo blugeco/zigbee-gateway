@@ -60,6 +60,10 @@ extern "C" int httpd_req_recv(httpd_req_t* req, char* buf, size_t len) {
     return 0;
 }
 
+extern "C" esp_err_t httpd_req_get_hdr_value_str(httpd_req_t*, const char*, char*, size_t) {
+    return ESP_FAIL;
+}
+
 extern "C" esp_err_t httpd_resp_send_chunk(httpd_req_t* req, const char* buf, ssize_t len) {
     (void)req;
     (void)buf;
@@ -152,7 +156,7 @@ int main() {
     g_register_fail_at = 0;
     assert(web_ui::register_network_routes(reinterpret_cast<void*>(1), &route_ctx));
     const int success_registration_count = g_register_call_count;
-    assert(success_registration_count == 7);
+    assert(success_registration_count == 8);
 
     for (int fail_at = 1; fail_at <= success_registration_count; ++fail_at) {
         g_register_call_count = 0;

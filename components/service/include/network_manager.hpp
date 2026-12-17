@@ -26,6 +26,7 @@ enum class NetworkOperationType : uint8_t {
     kOpenJoinWindow = 4,
     kRemoveDevice = 5,
     kSetMqttEnabled = 6,
+    kSetHotspotPassword = 7,
 };
 
 enum class NetworkOperationStatus : uint8_t {
@@ -33,6 +34,7 @@ enum class NetworkOperationStatus : uint8_t {
     kInvalidArgument = 1,
     kNoCapacity = 2,
     kHalFailed = 3,
+    kIncorrectPassword = 4,
 };
 
 struct NetworkScanRecord {
@@ -51,6 +53,8 @@ struct NetworkRequest {
     uint16_t join_window_seconds{0};
     uint16_t device_short_addr{core::kUnknownDeviceShortAddr};
     WifiCredentials wifi{};
+    char hotspot_password[kHotspotPasswordCapacity]{};
+    char new_hotspot_password[kHotspotPasswordCapacity]{};
 };
 
 struct NetworkResult {

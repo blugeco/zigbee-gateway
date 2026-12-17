@@ -13,7 +13,7 @@ Start at a desk with both sensors close to the ESP32-C6. Flash the gateway, conn
 | Two Zigbee temperature and humidity sensors | Check the model number, have the right batteries, and keep the pairing instructions handy. This gateway expects standard Zigbee temperature (`0x0402`) and relative humidity (`0x0405`) reports. A device that only uses Bluetooth, Wi-Fi, or wired GPIO/I²C needs a different setup. |
 | USB data cable and power | Use a cable that carries data to flash the board. For everyday use, power the board continuously from a stable 5 V USB supply through its USB connector. |
 | Computer and ESP-IDF | Use ESP-IDF `v5.5.3`, the version recorded in the dependency lock. See [Install the ESP-IDF toolchain](Install_IDF_Py.md). The first build may need internet access to download dependencies. |
-| Home Wi-Fi | Use a router or access point with 2.4 GHz Wi-Fi enabled and a phone or computer that can reach the gateway on the local network. See the [ESP32-C6 hardware guide](https://docs.espressif.com/projects/esp-idf/en/v5.5.2/esp32c6/get-started/index.html). |
+| Wi-Fi client | Use a phone or computer with 2.4 GHz Wi-Fi to join the ESP32's hotspot. Home Wi-Fi is optional. See the [ESP32-C6 hardware guide](https://docs.espressif.com/projects/esp-idf/en/v5.5.2/esp32c6/get-started/index.html). |
 
 The ESP32-C6 acts as the Zigbee coordinator using its built-in radio. The sensors send readings wirelessly to the C6, and your browser reads them from the C6 over Wi-Fi. The development board is the only hub this setup needs, with no sensor wiring or separate Zigbee USB stick. The computer can be disconnected once the board has its own USB power.
 
@@ -33,14 +33,11 @@ Run `set-target` once on a fresh checkout. It regenerates `sdkconfig`, so do any
 
 Leave the serial monitor open while setting up the gateway. Look for `Wi-Fi AP started` on a fresh board and allow about 15 seconds after boot for Zigbee startup. Exit the monitor with `Ctrl+]`. If flashing cannot connect, check the data cable and selected port. For Espressif dev kits, hold **BOOT**, press **RESET**, then release **BOOT** and try again. [Espressif DevKitC-1 flashing controls](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32c6/esp32-c6-devkitc-1/user_guide.html#description-of-components)
 
-## 2. Connect the gateway to your home network
+## 2. Join the gateway hotspot
 
-1. On your phone or computer, join the gateway's temporary Wi-Fi network **`zigbee-gateway`** with password **`12345678`**. Stay connected if your device says this network has no internet access.
+1. On your phone or computer, join **`bluenote`** with the initial password **`bluenote`**. Stay connected if your device says this network has no internet access.
 2. Open `http://192.168.4.1` in a browser. This is the ESP-IDF default address while you are connected to the gateway's access point. [ESP-IDF access point defaults](https://github.com/espressif/esp-idf/blob/v5.5.2/components/esp_netif/esp_netif_defaults.c)
-3. In the **Network** card, select **Scan Wi-Fi**, pick your home network, enter its password, leave **Save credentials in NVS** checked, and click **Connect Wi-Fi**.
-4. Switch your phone or computer back to your home network. Open `http://zigbee-gateway.local`. If that name fails to resolve, find the ESP32-C6's assigned IP address in your router's connected-device list and open `http://<gateway-ip>`.
-
-If the provisioning network is missing on a previously used board, check whether the gateway already joined a Wi-Fi network using saved credentials. Keep the gateway's web UI on your local network.
+3. If the hotspot is off, hold **BOOT** for two seconds with the ESP32 already running. It turns off after ten minutes with zero connected devices. [Hotspot password and optional home Wi-Fi mode](Using_The_Gateway.md#standalone-hotspot)
 
 ## 3. Pair and verify one sensor at a time
 
@@ -49,11 +46,11 @@ If the provisioning network is missing on a previously used board, check whether
 3. Wait for a new device row. Note its short address and which physical sensor it belongs to. Give it a few minutes to interview and send its first readings. Verify that the row shows **T** in °C and **H** in percent relative humidity.
 4. Open a new join window for the second sensor. The gateway closes the window automatically after the first successful join. Repeat the pairing and check that a second row displays both measurements.
 
-For an API check, run `curl -fsS http://zigbee-gateway.local/api/devices` or substitute the gateway's LAN IP. Look for two device records, each with numeric `temperature_c` and `humidity_percent` fields. A `null` value means that measurement is unavailable, which can happen before the first valid report. The default reporting profile requests a maximum interval of 300 seconds for both measurements. Actual timing depends on how the sensor handles reporting configuration. See [Using the gateway](Using_The_Gateway.md#what-happens-behind-the-scenes).
+For an API check while on `bluenote`, run `curl -fsS http://192.168.4.1/api/devices`. Look for two devices, each with numeric `temperature_c` and `humidity_percent` fields. A `null` value means that measurement is unavailable, which can happen before the first valid report. The default reporting profile requests a maximum interval of 300 seconds for both measurements. Actual timing depends on how the sensor handles reporting configuration. See [Using the gateway](Using_The_Gateway.md#what-happens-behind-the-scenes).
 
 ## 4. Check the final locations and a restart
 
-Move the sensors to their intended locations and confirm that each continues to send new readings. Restart the gateway once and check that it reconnects to Wi-Fi and that both sensors resume reporting without pairing again. If a sensor works near the gateway and stops updating in its final location, try moving the gateway closer. If placement alone does not resolve it, consider a mains-powered Zigbee router, such as a Zigbee smart plug that supports routing.
+Move the sensors to their intended locations and confirm that each continues to send new readings. Restart the gateway once, reconnect to `bluenote`, and check that both sensors resume reporting without pairing again. If a sensor works near the gateway and stops updating in its final location, try moving the gateway closer. If placement alone does not resolve it, consider a mains-powered Zigbee router, such as a Zigbee smart plug that supports routing.
 
 | Symptom | What to try |
 |---|---|
@@ -68,7 +65,7 @@ flowchart LR
     S1["Temperature and humidity sensor 1"] -->|Zigbee reports| ESP
     S2["Temperature and humidity sensor 2"] -->|Zigbee reports| ESP
     ESP["ESP32-C6<br/>Sample latest values every 5 minutes"] --> FLASH["8 MiB telemetry partition<br/>Active log and pending export"]
-    subgraph Private["Private 2.4 GHz Wi-Fi"]
+    subgraph Private["ESP32's bluenote hotspot"]
         ESP
         FLASH
         PI["Raspberry Pi collector"]
@@ -88,14 +85,14 @@ The log has a 6 MiB limit across the active file and pending export. For two sen
 1. In an existing checkout, open `idf.py menuconfig` and set **Serial flasher config → Flash size** to **16 MB**. New ESP32-C6 configurations already use this setting.
 2. Under **Zigbee Gateway → Telemetry log**, set a unique bearer token with 32 to 128 characters. `openssl rand -hex 32` generates a suitable token. Set **Local NTP server for telemetry timestamps** to the Pi's private address if it runs an NTP server. Local sampling starts even if these fields are blank.
 3. Run `idf.py build` and `idf.py -p /dev/ttyACM0 flash monitor` to update both firmware and the partition table. This layout preserves the existing partition offsets, so a full flash erase is unnecessary. For this first layout change, flash over USB so the partition table is updated. Look for `Telemetry log ready` in the serial monitor. Initialising a blank partition can take longer than subsequent boots.
-4. Put the gateway on the Pi's private WPA2-protected 2.4 GHz access point. Use the Pi's second interface for its home-network connection. Keep the interfaces unbridged and block forwarding between them. Expose any dashboard from the Pi's home-facing interface. The ESP32 uses HTTP, so keep the export requests and their token on the private Wi-Fi link.
+4. Join `bluenote` from the Pi's dedicated Wi-Fi interface. Use the Pi's second interface for its home-network connection. Keep the interfaces unbridged and block forwarding between them. The hotspot stays on while the Pi is connected. Disconnect it after exporting if you want Wi-Fi to time out. Keep the export requests and their token on the private Wi-Fi link.
 
 ### Export and acknowledge a batch
 
 Run the following from the Pi or another authorised device on the private network. Use the gateway's private IP address and the bearer token configured in the firmware.
 
 ```bash
-gateway=http://192.168.50.2
+gateway=http://192.168.4.1
 read -r -s -p 'Telemetry token: ' telemetry_token
 printf '\n'
 curl --fail-with-body --header "Authorization: Bearer $telemetry_token" \
@@ -116,4 +113,4 @@ fi
 
 ## Optional Home Assistant integration
 
-When both sensors work locally, run an MQTT broker such as Mosquitto on a machine the gateway can reach. In `idf.py menuconfig`, open **Zigbee Gateway**, enable **Enable MQTT transport adapter**, and enter the broker URI and any required credentials. Rebuild and flash, then check **MQTT Connected** in the gateway's **Network** card. Connect Home Assistant's MQTT integration to the same broker to receive automatic discovery for the temperature and humidity entities. If you only need current readings in the browser, the gateway's web UI is sufficient. [Gateway MQTT and Home Assistant setup](Using_The_Gateway.md#mqtt)
+To use MQTT, build in home Wi-Fi client mode by disabling **Standalone Wi-Fi hotspot** in `idf.py menuconfig`. Enable **Enable MQTT transport adapter** and enter the broker URI and credentials. Rebuild and flash, then check **MQTT Connected** in the gateway's **Network** card. Connect Home Assistant's MQTT integration to the same broker to discover the temperature and humidity entities. [Gateway MQTT and Home Assistant setup](Using_The_Gateway.md#mqtt)
